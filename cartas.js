@@ -1,7 +1,8 @@
 /* BMSN — 🃏 Zaperoco: lobby de mesas, mesa en tiempo real y práctica contra bots.
    Las reglas viven en zaperoco/motor.js. En línea, el servidor (función `zaperoco`) es el árbitro:
    aquí solo se pinta lo que cada uno puede ver y se envían las jugadas. */
-import * as Z from "./zaperoco/motor.js?v=33";
+import * as Z from "./zaperoco/motor.js?v=34";
+import { caraSVG, dorsoSVG } from "./zaperoco/naipes.js?v=34";
 
 const B = () => window.BMSN;
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -17,24 +18,12 @@ const st = {
   vistoLog: {}, autoSeguir: null, ultimaFirma: "",
 };
 
-// ---------- Cartas españolas ----------
-const COLOR = { o: "#c99a1a", c: "#cf3a2e", e: "#2c66b8", b: "#2f8a45" };
-const FIG = { 10: "Sota", 11: "Caballo", 12: "Rey" };
-const PALO_SVG = {
-  o: '<circle cx="12" cy="12" r="8.5" fill="currentColor"/><circle cx="12" cy="12" r="5" fill="none" stroke="#fff" stroke-width="1.6" opacity=".8"/><circle cx="12" cy="12" r="1.6" fill="#fff" opacity=".8"/>',
-  c: '<path d="M4.5 4h15c0 5.2-3.2 8.6-7.5 8.6S4.5 9.2 4.5 4z" fill="currentColor"/><path d="M12 12.6v5.2M7.6 20.4h8.8" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
-  e: '<path d="M12 1.8l2.3 3v11.4H9.7V4.8z" fill="currentColor"/><path d="M6.2 16.6h11.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M12 17v4.4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
-  b: '<path d="M8.6 21.6L11 3.2c.4-1.6 3.4-1.4 3.6.2l-2.2 18.2z" fill="currentColor"/><circle cx="11.2" cy="8" r="1.7" fill="currentColor"/><circle cx="13.6" cy="12.6" r="1.7" fill="currentColor"/><circle cx="10.6" cy="16.4" r="1.6" fill="currentColor"/>',
-};
-const icPalo = (p, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" style="color:${COLOR[p]}" aria-hidden="true">${PALO_SVG[p]}</svg>`;
-
+// ---------- Cartas españolas (dibujos en zaperoco/naipes.js) ----------
 function carta(c, op = {}) {
   const { piezas, sel, mini, clase = "", attrs = "" } = op;
-  if (!c) return `<div class="carta dorso ${mini ? "mini" : ""} ${clase}" ${attrs}><span></span></div>`;
-  const n = parseInt(c, 10), p = c.slice(-1);
+  if (!c) return `<div class="carta dorso ${mini ? "mini" : ""} ${clase}" ${attrs}>${dorsoSVG()}</div>`;
   const pieza = piezas && (c === piezas.perico ? "Perico" : c === piezas.perica ? "Perica" : "");
-  return `<div class="carta p-${p} ${sel ? "sel" : ""} ${mini ? "mini" : ""} ${pieza ? "pieza" : ""} ${clase}" style="--pc:${COLOR[p]}" ${attrs} aria-label="${esc(Z.nombreCarta(c, piezas))}">
-    <span class="cn">${n}</span>${icPalo(p, "cp")}${FIG[n] && !mini ? `<span class="cfig">${FIG[n]}</span>` : ""}${pieza ? `<span class="cpz">${pieza}</span>` : ""}</div>`;
+  return `<div class="carta ${sel ? "sel" : ""} ${mini ? "mini" : ""} ${pieza ? "pieza" : ""} ${clase}" ${attrs} aria-label="${esc(Z.nombreCarta(c, piezas))}">${caraSVG(c, mini)}${pieza && !mini ? `<span class="cpz">${pieza}</span>` : ""}</div>`;
 }
 
 // ---------- Utilidades ----------
