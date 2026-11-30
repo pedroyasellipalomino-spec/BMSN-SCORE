@@ -68,6 +68,9 @@ create policy "ver resultados" on public.zap_resultados for select to anon, auth
 grant select on public.zap_salas, public.zap_resultados to anon, authenticated;
 grant select on public.zap_vistas to authenticated;
 revoke insert, update, delete on public.zap_salas, public.zap_vistas, public.zap_resultados, public.zap_estado from anon, authenticated;
+-- La función `zaperoco` usa la cuenta de servicio: en este proyecto no tiene permisos automáticos sobre las tablas
+grant select, insert, update, delete on public.zap_salas, public.zap_estado, public.zap_vistas, public.zap_resultados to service_role;
+grant select on public.personas to service_role;
 
 -- Guardado atómico de una jugada: solo si nadie jugó en medio (versión), y en una sola transacción.
 create or replace function public.zap_guardar(p_sala uuid, p_version int, p_estado jsonb, p_sala_cambios jsonb, p_vistas jsonb)
