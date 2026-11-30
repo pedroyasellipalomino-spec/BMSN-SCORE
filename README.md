@@ -5,7 +5,7 @@ Herramienta personal para anotar quién va a cada plan, quién puso casa y ver l
 ## Cómo está montado
 
 - **Página**: HTML + JS estático (`index.html`, `app.js`, `styles.css`).
-- **Base de datos y verificación de correos**: [Supabase](https://supabase.com) (plan gratis). Ejecuta en orden `supabase/esquema.sql`, `supabase/02_perfiles.sql` y `supabase/03_fotos_admin.sql`, `04_clave_grupo.sql`, `05_miembro_desde.sql`, `06_nominados.sql`, `07_tema.sql`, `08_jugador_del_mes.sql`, `09_mejoras.sql`, `10_solicitudes.sql`, `11_avisos.sql` y `12_jugadores_mes.sql`, y despliega la función `supabase/functions/avisar` (secretos VAPID_PUBLICA, VAPID_PRIVADA, AVISOS_SECRETO).
+- **Base de datos y verificación de correos**: [Supabase](https://supabase.com) (plan gratis). Ejecuta en orden `supabase/esquema.sql`, `supabase/02_perfiles.sql` y `supabase/03_fotos_admin.sql`, `04_clave_grupo.sql`, `05_miembro_desde.sql`, `06_nominados.sql`, `07_tema.sql`, `08_jugador_del_mes.sql`, `09_mejoras.sql`, `10_solicitudes.sql`, `11_avisos.sql`, `12_jugadores_mes.sql` … `16_zaperoco.sql`, y despliega la función `supabase/functions/avisar` (secretos VAPID_PUBLICA, VAPID_PRIVADA, AVISOS_SECRETO).
 - **Conexión**: `config.js` lleva la URL del proyecto y la clave pública `anon`. La seguridad la ponen las reglas RLS del esquema.
 
 ## Permisos
@@ -41,6 +41,19 @@ Notificaciones al teléfono (Android, computadora e iPhone/iPad con BMSN instala
 - **Copias de seguridad:** cada domingo se guarda una copia completa en la tabla privada `bmsn_copias` (se conservan 12). Desde el panel de admin se puede hacer una al momento y descargar cualquiera en JSON.
 - **Contraseña del grupo:** una cuenta que ya entró con el código del correo solo puede volver a entrar con código, así nadie puede suplantarla con la contraseña del grupo.
 - **Renombrar personas** actualiza sus opciones y votos en las encuestas del Jugador del mes.
+
+## 🃏 Zaperoco (cartas en línea)
+
+Truco venezolano para 2, 3 o 4 (con 4, en parejas), con las reglas del grupo: la vira manda (cada número trae su regla), el Gallo y la Cacería, la Ñapa, envido y flor (se puede mentir), gritos hasta vale partido, señas y mano muda. Sección **Cartas** del menú.
+
+- **Jugar en línea:** uno abre una mesa (código de 4 letras), los demás se sientan desde su teléfono o con el enlace. Los asientos libres se pueden llenar con bots. «📣 Avisar al grupo» manda un aviso push.
+- **Practicar:** contra bots, sin conexión y sin cuenta.
+- **Nadie puede hacer trampa:** todas las jugadas las valida la Edge Function `zaperoco` con el motor de reglas; cada jugador solo recibe sus propias cartas (tabla `zap_vistas` con RLS). La partida completa (`zap_estado`) solo la lee la función.
+- **Si alguien se va,** un bot juega por él (puede volver desde el menú ⋯). Quien abrió la mesa puede poner un bot en lugar de alguien que no responde.
+- **Ranking:** victorias de las partidas sin bots.
+- **Adaptaciones al teléfono:** las señas se mandan con 😉 a tu compañero; los rivales ven que hubo una seña (no cuál) y pueden acusar adivinándola. En la mano muda los cantos salen como gestos y mandar una reacción cuesta 1 punto por rival.
+
+Montaje: ejecutar `supabase/16_zaperoco.sql` y desplegar `supabase/functions/zaperoco` (sin verificación JWT en la puerta: `supabase functions deploy zaperoco --no-verify-jwt`). El motor vive en `zaperoco/motor.js`; tras cambiarlo, ejecutar `scripts/sincronizar-motor.sh` para copiarlo a la función. Pruebas: `node --test pruebas/zaperoco.test.mjs`.
 
 ## Temas
 
