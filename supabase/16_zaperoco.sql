@@ -126,15 +126,17 @@ language sql stable security definer set search_path = public as $$
 $$;
 grant execute on function public.zap_ranking() to anon, authenticated;
 
--- Mesas viejas: las que llevan 2 días sin movimiento se cancelan (se ejecuta con pg_cron si está)
+-- Mesas inactivas: si nadie juega en 15 minutos (esperando o en juego), la mesa se cierra sola.
+-- Se ejecuta cada 5 minutos con pg_cron. Las cerradas se borran a los 30 días.
 create or replace function public.zap_limpiar() returns void
 language sql security definer set search_path = public as $$
-  update zap_salas set estado = 'cancelada' where estado in ('espera', 'jugando') and actualizada < now() - interval '2 days';
+  update zap_salas set estado = 'cancelada', actualizada = now()
+    where estado in ('espera', 'jugando') and actualizada < now() - interval '15 minutes';
   delete from zap_salas where estado = 'cancelada' and actualizada < now() - interval '30 days';
 $$;
 revoke execute on function public.zap_limpiar() from public, anon, authenticated;
 do $$ begin
-  perform cron.schedule('zap-limpiar', '17 4 * * *', 'select public.zap_limpiar()');
+  perform cron.schedule('zap-limpiar', '*/5 * * * *', 'select public.zap_limpiar()');
 exception when others then raise notice 'pg_cron no disponible: la limpieza de mesas no se programó';
 end $$;
 

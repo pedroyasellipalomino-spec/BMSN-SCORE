@@ -84,10 +84,11 @@ for (const n of [2, 3, 4]) {
         const s = quienes[Math.floor(azar() * quienes.length)];
         // De vez en cuando, señas, acusaciones y acciones al azar (además del bot)
         const posibles = Z.accionesPosibles(E, s).filter((a) => a.t !== "reaccion");
+        if (!posibles.length) { E = juega(E, s, Z.bot(E, s, azar)); continue; }
         let a;
         if (azar() < 0.25) {
           const x = posibles[Math.floor(azar() * posibles.length)];
-          a = x.opciones ? { t: x.t, v: x.opciones[Math.floor(azar() * x.opciones.length)], ...(x.sena ? { sena: x.sena } : {}) } : { ...x };
+          a = x.opciones ? { t: x.t, v: x.opciones[Math.floor(azar() * x.opciones.length)] } : { ...x };
           delete a.real;
         } else a = Z.bot(E, s, azar);
         E = juega(E, s, a);
@@ -153,4 +154,60 @@ test("la función de Supabase usa la misma copia del motor", async () => {
   const a = fs.readFileSync(new URL("../zaperoco/motor.js", import.meta.url), "utf8");
   const b = fs.readFileSync(new URL("../supabase/functions/zaperoco/motor.js", import.meta.url), "utf8");
   assert.equal(a, b, "Ejecuta scripts/sincronizar-motor.sh");
+});
+
+const forzarReglas = (n, reglas, semilla = 3) => {
+  // Busca una semilla cuya vira dé exactamente esas reglas
+  for (let s = semilla; s < 20000; s++) {
+    const E = Z.nuevaPartida({ n, semilla: s });
+    if (JSON.stringify(E.mano.reglas) === JSON.stringify(reglas) && E.mano.previas.length === 0 && ["juego", "ciegasCantos"].includes(E.mano.fase)) return E;
+  }
+  throw new Error("sin semilla");
+};
+
+test("caballo desbocado: tampoco se puede decir no quiero al envido", () => {
+  let E = forzarReglas(3, [11]);
+  const s = E.mano.turno;
+  E = juega(E, s, { t: "envido" });
+  const r = Z.esperandoA(E)[0];
+  const A = Z.accionesPosibles(E, r).map((a) => a.t);
+  assert.ok(A.includes("quiero"));
+  assert.ok(!A.includes("no_quiero"));
+});
+
+test("mano a ciegas: nadie ve sus cartas y las tres bazas son a ciegas", () => {
+  let E = forzarReglas(2, [4]);
+  for (let s = 0; s < 2; s++) {
+    const v = Z.vista(E, s);
+    assert.ok(v.yo.cartas.every((c) => c === null), "no debe ver sus cartas");
+    assert.equal(v.yo.envido, null);
+    assert.ok(!JSON.stringify(v.yo.acciones).includes('"c"'), "las acciones no deben revelar cartas");
+  }
+  let bazasCiegas = 0;
+  while (E.fase === "mano") {
+    if (E.mano.fase === "ciegasCantos") {
+      const s = E.mano.turno;
+      if (Z.accionesPosibles(E, s).some((a) => a.t === "listo")) { E = juega(E, s, { t: "listo" }); continue; }
+    }
+    if (E.mano.fase === "ciegasCartas") {
+      bazasCiegas++;
+      for (const s of Z.esperandoA(E)) E = juega(E, s, { t: "jugar", i: 0 });
+      continue;
+    }
+    const s = Z.esperandoA(E)[0];
+    E = juega(E, s, Z.bot(E, s));
+  }
+  assert.ok(bazasCiegas >= 2, "debe jugarse a ciegas más de una baza");
+  assert.ok(E.mano.bazas.every((b) => b.jugadas.every((j) => !j.tapada)));
+});
+
+test("mano muda: no se pueden mandar mensajes", () => {
+  const E = forzarReglas(3, [5]);
+  for (let s = 0; s < 3; s++) assert.ok(!Z.accionesPosibles(E, s).some((a) => a.t === "reaccion"));
+  assert.throws(() => Z.aplicar(E, 0, { t: "reaccion", v: "risa" }));
+});
+
+test("ya no hay señas", () => {
+  const E = Z.nuevaPartida({ n: 4, semilla: 11 });
+  for (let s = 0; s < 4; s++) assert.ok(!Z.accionesPosibles(E, s).some((a) => a.t === "sena" || a.t === "acusar"));
 });

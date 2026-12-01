@@ -1,8 +1,8 @@
 /* BMSN — 🃏 Zaperoco: lobby de mesas, mesa en tiempo real y práctica contra bots.
    Las reglas viven en zaperoco/motor.js. En línea, el servidor (función `zaperoco`) es el árbitro:
    aquí solo se pinta lo que cada uno puede ver y se envían las jugadas. */
-import * as Z from "./zaperoco/motor.js?v=34";
-import { caraSVG, dorsoSVG } from "./zaperoco/naipes.js?v=34";
+import * as Z from "./zaperoco/motor.js?v=35";
+import { caraSVG, dorsoSVG } from "./zaperoco/naipes.js?v=35";
 
 const B = () => window.BMSN;
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -27,6 +27,10 @@ function carta(c, op = {}) {
 }
 
 // ---------- Utilidades ----------
+// Carta elegida: "1e" normalmente; "#0", "#1"… a ciegas (se elige la posición sin ver la carta)
+const claveAccion = (a) => (a.c != null ? a.c : "#" + a.i);
+const paramCarta = (k) => (k.startsWith("#") ? { i: +k.slice(1) } : { c: k });
+const nombreSel = (k, pz) => (k.startsWith("#") ? "a ciegas" : Z.nombreCarta(k, pz).replace(/ \((perico|perica)\)/, ""));
 const S = () => B()?.S || {};
 const sb = () => B()?.sb;
 const toast = (m, e) => B()?.toast(m, e);
@@ -179,6 +183,7 @@ async function abrirMesa(codigo) {
   if (!st.mesa || st.mesa.codigo !== codigo) return;
   if (error || !sala) { toast(error ? error.message : "No existe la mesa " + codigo, true); location.hash = "#cartas"; return; }
   st.mesa.id = sala.id; st.mesa.sala = sala;
+  if (mesaCerrada(st.mesa)) return;
   await refrescarVista();
   const yo = miPersona();
   st.mesa.canal = cli.channel("zap-" + sala.id, { config: { presence: { key: yo?.id || "anon-" + Math.random() } } })
@@ -188,6 +193,7 @@ async function abrirMesa(codigo) {
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "zap_salas", filter: `id=eq.${sala.id}` }, (p) => {
       if (!st.mesa || p.new.id !== st.mesa.id) return;
       st.mesa.sala = { ...st.mesa.sala, ...p.new };
+      if (mesaCerrada(st.mesa)) return;
       if (!st.mesa.vista || st.mesa.vista.asientos === undefined || !soyDe(st.mesa.sala)) refrescarVista(); else pintar();
     })
     .on("presence", { event: "sync" }, () => {
@@ -198,6 +204,14 @@ async function abrirMesa(codigo) {
     .subscribe((estado) => { if (estado === "SUBSCRIBED" && yo) st.mesa?.canal?.track({ persona: yo.id }); });
   // Respaldo por si el tiempo real se corta (redes de móvil)
   st.mesa.sondeo = setInterval(() => { if (document.visibilityState === "visible") refrescarVista(true); }, 8000);
+}
+
+// Mesa cerrada por quien la abrió o por inactividad: avisar y volver a la lista
+function mesaCerrada(m) {
+  if (m?.sala?.estado !== "cancelada") return false;
+  toast("Esta mesa se cerró");
+  if (rutaActual()) location.hash = "#cartas";
+  return true;
 }
 
 function salirMesa() {
@@ -217,6 +231,7 @@ async function refrescarVista(silencioso) {
   ]);
   if (st.mesa !== m) return;
   if (sala) m.sala = sala;
+  if (mesaCerrada(m)) return;
   if (vs?.vista) recibir(vs.vista, vs.version, silencioso);
   else { if (m.vista && !soyDe(m.sala)) m.vista = null; pintar(); }
 }
@@ -286,7 +301,7 @@ function vEspera() {
       ${!yo && S().user ? `<button class="btn" data-a="quien-soy">¿Quién eres?</button>` : !S().user ? `<button class="btn" data-a="login">Entrar para jugar</button>` : ""}
       ${mio >= 0 && !lleno ? `<button class="btn sec" data-z="avisar">📣 Avisar al grupo</button>` : ""}
       <button class="btn linea" data-z="compartir" data-v="${esc(url)}">🔗 Compartir enlace</button>
-      ${mio >= 0 ? `<button class="btn peligro" data-z="salir">${creador && !x.asientos.some((a, s) => a && !a.bot && s !== mio) ? "Cerrar la mesa" : "Salir de la mesa"}</button>` : ""}
+      ${creador ? `<button class="btn peligro" data-z="cerrar-mesa">Cerrar la mesa</button>` : mio >= 0 ? `<button class="btn peligro" data-z="salir">Salir de la mesa</button>` : ""}
     </div>
   </div>`;
 }
@@ -306,7 +321,8 @@ function empezarPractica(n, rapida) {
   salirLocal();
   const yo = miPersona();
   const asientos = Array.from({ length: n }, (_, s) => (s === 0 ? { persona_id: yo?.id || null, nombre: yo?.nombre || "Tú", emoji: yo?.emoji, foto: yo?.foto, color: yo?.color } : { nombre: NOMBRES_BOT[s - 1], bot: true }));
-  st.local = { E: Z.nuevaPartida({ n, rapida }), asientos };
+  const semilla = Number(new URLSearchParams(location.search).get("semilla")) || undefined; // solo para pruebas
+  st.local = { E: Z.nuevaPartida({ n, rapida, semilla }), asientos };
   B().cerrarHoja();
   st.vistoLog = {};
   if (location.hash !== "#cartas/practica") location.hash = "#cartas/practica";
@@ -359,7 +375,6 @@ function dicho(V, ev) {
     case "declara": return ev.v == null ? "Son buenas" : muda ? `Enseña: ${ev.v}` : `${ev.v}`;
     case "listo": return "Listo";
     case "reaccion": return Z.REACCIONES[ev.v] || "";
-    case "sena": return "😉";
     default: return "";
   }
 }
@@ -368,8 +383,8 @@ function textoEvento(V, ev) {
   const n = (s) => nombre(V, s);
   switch (ev.k) {
     case "reparte": return `${n(ev.s)} reparte. Vira: ${Z.nombreCarta(ev.vira)}${ev.virasExtra?.length ? ` + ${ev.virasExtra.map((c) => Z.nombreCarta(c)).join(" y ")}` : ""}`;
-    case "napa": return `Botaste ${Z.nombreCarta(ev.c)} (ñapa)`;
-    case "cambalache": return ev.s === V.yo?.asiento ? `Le pasaste ${Z.nombreCarta(ev.c)} a ${n(ev.d)}` : `${n(ev.s)} te pasó ${Z.nombreCarta(ev.c)}`;
+    case "napa": return ev.c ? `Botaste ${Z.nombreCarta(ev.c)} (ñapa)` : "Botaste una carta (ñapa)";
+    case "cambalache": return ev.s === V.yo?.asiento ? `Le pasaste ${ev.c ? Z.nombreCarta(ev.c) : "una carta"} a ${n(ev.d)}` : `${n(ev.s)} te pasó ${ev.c ? Z.nombreCarta(ev.c) : "una carta"}`;
     case "cambalacheHecho": return "Cambalache hecho";
     case "aire": case "aireGallo": return `${n(ev.s)} pone al aire ${Z.nombreCarta(ev.c)}`;
     case "caceria": return ev.si ? `¡Cacería contra el Gallo!` : "No hay Cacería";
@@ -382,11 +397,7 @@ function textoEvento(V, ev) {
     case "envidoAnulado": return "Con flor no hay envido";
     case "envidoHecho": return "Envido cerrado";
     case "sale": return `${n(ev.s)} sale de la mano`;
-    case "sena": return `${n(ev.s)} hizo una seña 👀`;
-    case "senaVista": return ev.s === V.yo?.asiento ? `Hiciste la seña: ${Z.SENAS[ev.v]}` : `😉 ${n(ev.s)} te dice: tengo ${Z.SENAS[ev.v]}`;
-    case "acusa": return `${n(ev.s)} acusa a ${n(ev.de)}: «¡vi ${Z.SENAS[ev.v]}!»`;
     case "reaccion": return `${n(ev.s)}: ${Z.REACCIONES[ev.v] || ""}`;
-    case "hablo": return `🤐 ${n(ev.s)} habló en la mano muda: regala 1 a cada rival`;
     case "finMano": return "Fin de la mano";
     default: return "";
   }
@@ -402,8 +413,7 @@ function avisosNuevos(V) {
   if (visto < 0) return; // primera carga: no repetir lo viejo
   const yo = V.yo?.asiento;
   for (const ev of nuevos) {
-    if (ev.k === "senaVista" && ev.s !== yo) { toast(textoEvento(V, ev)); vibrar(40); }
-    else if (ev.k === "acusa" && ev.de === yo) toast(textoEvento(V, ev), true);
+    if (ev.k === "reaccion" && ev.s !== yo) toast(textoEvento(V, ev));
   }
   if (V.yo && V.mano?.esperando?.includes(yo) && V.fase === "mano") { vibrar(); }
   document.title = V.yo && V.mano?.esperando?.includes(yo) && V.fase === "mano" ? "¡Te toca! · BMSN" : "Zaperoco · BMSN";
@@ -445,9 +455,12 @@ function jugadorHTML(V, s) {
 
 function tapeteHTML(V) {
   const M = V.mano;
-  const b = M.bazas[M.bazas.length - 1];
+  // Si la baza nueva aún está vacía, se sigue viendo la anterior (atenuada) para saber qué salió
+  const ult = M.bazas[M.bazas.length - 1];
+  const previa = ult && !ult.jugadas.length && M.fase !== "ciegasCartas" && M.bazas.length > 1 ? M.bazas[M.bazas.length - 2] : null;
+  const b = previa || ult;
   const reglas = M.reglas.map((r) => `<span class="z-regla" data-z="regla" data-v="${r}"><b>${r === 1 ? "As" : r}</b> ${Z.REGLAS[r].nombre}</span>`).join("");
-  const jugadas = (b?.jugadas || []).map((j) => `<div class="z-jugada h-${hueco(V, j.s)} ${j.fuera ? "fuera" : ""} ${b.ganador === j.s ? "gana" : ""}">${carta(j.c, { piezas: M.piezas, clase: j.tapada ? "tapada" : "" })}</div>`).join("");
+  const jugadas = (b?.jugadas || []).map((j) => `<div class="z-jugada h-${hueco(V, j.s)} ${j.fuera ? "fuera" : ""} ${previa ? "previa" : ""} ${b.ganador === j.s ? "gana" : ""}">${carta(j.c, { piezas: M.piezas, clase: j.tapada ? "tapada" : "" })}</div>`).join("");
   const ciegas = M.fase === "ciegasCartas" ? M.pend.filter((p) => p.listo).map((p) => `<div class="z-jugada h-${hueco(V, p.s)}">${carta(null)}</div>`).join("") : "";
   const historial = M.bazas.filter((x) => x.ganador !== undefined).map((x, i) => `<span class="z-baza-res ${x.ganador == null ? "parda" : V.yo && M.bandos[x.ganador] === M.bandos[V.yo.asiento] ? "mia" : ""}">${i + 1}·${x.ganador == null ? "Parda" : nombre(V, x.ganador)}</span>`).join("");
   const valor = M.truco.valor === "partido" ? "¡Vale partido!" : `Vale ${M.truco.valor}${M.truco.nivel ? ` · ${Z.GRITOS[M.truco.nivel]}` : ""}`;
@@ -477,7 +490,7 @@ function botonesAccion(V) {
   const fase = M.fase;
   const simul = { napa: ["descartar", "Ñapa: elige la carta que botas debajo del mazo", "Botar"], cambalache: ["pasar", `Cambalache: elige la carta que le pasas a ${V.n === 4 ? "tu pareja" : nombre(V, (yo.asiento + 1) % V.n)}`, "Pasar"], aire: ["aire", "Carta al aire: elige la carta que juegas a la vista de todos", "Poner al aire"], aireGallo: ["aire", "Cacería: eres el Gallo, enseña una carta", "Enseñar"] }[fase];
   if (simul) {
-    if (has(simul[0])) return `<div class="z-aviso fuerte">${simul[1]}</div><div class="z-acc">${st.sel ? `<button class="btn" data-z="simul" data-t="${simul[0]}">${simul[2]} ${Z.nombreCarta(st.sel)}</button>` : `<span class="sub">Toca una carta</span>`}</div>`;
+    if (has(simul[0])) return `<div class="z-aviso fuerte">${simul[1]}</div><div class="z-acc">${st.sel ? `<button class="btn" data-z="simul" data-t="${simul[0]}">${simul[2]} ${nombreSel(st.sel)}</button>` : `<span class="sub">Toca una carta</span>`}</div>`;
     return `<div class="z-aviso">${yo.eleccion ? "Listo. " : ""}Esperando a ${M.pend.filter((p) => !p.listo).map((p) => nombre(V, p.s)).join(", ")}…</div>`;
   }
   if (fase === "caceria") {
@@ -499,16 +512,18 @@ function botonesAccion(V) {
       if (has("envido")) out.push(`<button class="btn linea" data-z="a" data-t="envido">El envido está primero</button>`);
       if (has("flor")) out.push(`<button class="btn linea" data-z="flor">¡Flor!</button>`);
     } else if (top.t === "envido") {
-      aviso = `${quien} canta ${top.nivel === 2 ? "¡Real envido!" : "¡Envido!"} · tienes ${yo.envido}`;
+      aviso = `${quien} canta ${top.nivel === 2 ? "¡Real envido!" : "¡Envido!"}${yo.envido != null ? ` · tienes ${yo.envido}` : ""}`;
       out.push(`<button class="btn" data-z="a" data-t="quiero">Quiero</button><button class="btn sec" data-z="a" data-t="no_quiero">No quiero</button>`);
       if (has("subir")) out.push(`<button class="btn acento" data-z="a" data-t="subir">¡Real envido!</button>`);
       if (has("flor")) out.push(`<button class="btn linea" data-z="flor">¡Flor!</button>`);
     } else if (top.t === "declarar") {
       const prev = (M.envido?.decl || []).filter((d) => d.v != null);
       aviso = `Di tus puntos de envido${prev.length ? ` · ${prev.map((d) => `${nombre(V, d.s)}: ${d.v}`).join(", ")}` : ""}`;
-      out.push(`<button class="btn" data-z="a" data-t="declarar" data-v="${yo.envido}">${muda ? "Enseñar" : "Tengo"} ${yo.envido}</button>`);
+      if (has("ensenar")) out.push(`<button class="btn" data-z="a" data-t="ensenar">Enseñar mis cartas</button>`);
+      const real = A.find((a) => a.t === "declarar" && a.real);
+      if (real) out.push(`<button class="btn" data-z="a" data-t="declarar" data-v="${real.v}">Tengo ${real.v}</button>`);
       if (has("son_buenas")) out.push(`<button class="btn sec" data-z="a" data-t="son_buenas">Son buenas</button>`);
-      if (!muda) out.push(`<button class="btn linea" data-z="mentir">Decir otro…</button>`);
+      if (A.some((a) => a.t === "declarar" && a.opciones)) out.push(`<button class="btn ${real ? "linea" : ""}" data-z="mentir">${real ? "Decir otro…" : "Decir un número"}</button>`);
     }
     return `<div class="z-aviso fuerte">${esc(aviso)}</div><div class="z-acc">${out.join("")}</div>`;
   }
@@ -518,20 +533,20 @@ function botonesAccion(V) {
   }
 
   if (fase === "ciegasCartas") {
-    if (has("jugar")) return `<div class="z-aviso fuerte">Mano a ciegas: elige tu primera carta (todos a la vez)</div><div class="z-acc">${st.sel ? `<button class="btn" data-z="tirar">Tirar ${Z.nombreCarta(st.sel)} a ciegas</button>` : `<span class="sub">Toca una carta</span>`}</div>`;
+    if (has("jugar")) return `<div class="z-aviso fuerte">🙈 Mano a ciegas: elige una carta sin verla (todos a la vez)</div><div class="z-acc">${st.sel ? `<button class="btn" data-z="tirar">Tirar esta carta</button>` : `<span class="sub">Toca una carta</span>`}</div>`;
     return `<div class="z-aviso">Esperando las cartas a ciegas de ${M.pend.filter((p) => !p.listo).map((p) => nombre(V, p.s)).join(", ")}…</div>`;
   }
 
   if (M.turno === yo.asiento && M.activos[yo.asiento]) {
     const cantos = [];
-    if (has("envido")) cantos.push(`<button class="btn linea" data-z="a" data-t="envido">Envido <small>(${yo.envido})</small></button>`);
+    if (has("envido")) cantos.push(`<button class="btn linea" data-z="a" data-t="envido">Envido${yo.envido != null ? ` <small>(${yo.envido})</small>` : ""}</button>`);
     if (has("flor")) cantos.push(`<button class="btn linea ${yo.flor != null ? "brilla" : ""}" data-z="flor">Flor${yo.flor != null ? ` <small>(${yo.flor})</small>` : ""}</button>`);
     if (has("gritar")) cantos.push(`<button class="btn acento" data-z="a" data-t="gritar">¡${Z.GRITOS[M.truco.nivel + 1]}!</button>`);
     if (fase === "ciegasCantos") {
-      return `<div class="z-aviso fuerte">Mano a ciegas: canta o grita ahora, luego todos tiran a ciegas</div><div class="z-acc">${cantos.join("")}<button class="btn" data-z="a" data-t="listo">Listo</button></div>`;
+      return `<div class="z-aviso fuerte">🙈 Mano a ciegas: canta o grita si quieres; luego todos tiran sin ver sus cartas</div><div class="z-acc">${cantos.join("")}<button class="btn" data-z="a" data-t="listo">Listo</button></div>`;
     }
     const tapable = st.sel && A.some((a) => a.t === "jugar" && a.c === st.sel && a.tapada);
-    const tirar = st.sel ? `<button class="btn" data-z="tirar">${st.tapada ? "Tirar tapada" : `Tirar ${Z.nombreCarta(st.sel, M.piezas).replace(/ \((perico|perica)\)/, "")}`}</button>${tapable ? `<button class="btn linea ${st.tapada ? "on" : ""}" data-z="tapada">${st.tapada ? "✓ Tapada" : "Tapada"}</button>` : ""}` : `<span class="sub">Te toca: toca una carta</span>`;
+    const tirar = st.sel ? `<button class="btn" data-z="tirar">${st.tapada ? "Tirar tapada" : `Tirar ${nombreSel(st.sel, M.piezas)}`}</button>${tapable ? `<button class="btn linea ${st.tapada ? "on" : ""}" data-z="tapada">${st.tapada ? "✓ Tapada" : "Tapada"}</button>` : ""}` : `<span class="sub">Te toca: toca una carta</span>`;
     return `<div class="z-acc">${cantos.join("")}</div><div class="z-acc">${tirar}</div>`;
   }
   if (!M.activos[yo.asiento]) return `<div class="z-aviso">Saliste de esta mano. Mira cómo termina…</div>`;
@@ -543,11 +558,14 @@ function miManoHTML(V) {
   const M = V.mano, yo = V.yo;
   if (!yo) return "";
   const A = yo.acciones || [];
-  const seleccionables = new Set(A.filter((a) => ["jugar", "descartar", "pasar", "aire"].includes(a.t)).map((a) => a.c));
-  return `<div class="z-mimano n${yo.cartas.length}">${yo.cartas.map((c) => carta(c, {
-    piezas: M.piezas, sel: st.sel === c, clase: `${seleccionables.has(c) ? "toca" : ""} ${M.aire[yo.asiento]?.includes(c) ? "aire" : ""}`,
-    attrs: `data-z="carta" data-v="${c}" role="button" tabindex="0"`,
-  })).join("")}</div>`;
+  const seleccionables = new Set(A.filter((a) => ["jugar", "descartar", "pasar", "aire"].includes(a.t)).map(claveAccion));
+  return `<div class="z-mimano n${yo.cartas.length} ${M.ciegas ? "ciegas" : ""}">${yo.cartas.map((c, i) => {
+    const k = M.ciegas ? "#" + i : c;
+    return carta(c, {
+      piezas: M.piezas, sel: st.sel === k, clase: `${seleccionables.has(k) ? "toca" : ""} ${c && M.aire[yo.asiento]?.includes(c) ? "aire" : ""}`,
+      attrs: `data-z="carta" data-v="${k}" role="button" tabindex="0"`,
+    });
+  }).join("")}</div>`;
 }
 
 function finManoHTML(V) {
@@ -567,7 +585,7 @@ function finManoHTML(V) {
     ${mostrar.length ? `<div class="z-fin-muestra">${mostrar.map(([s, cs]) => `<div><span class="sub">${+s === yo ? "Enseñas" : `${nombre(V, +s)} enseña`}</span><div class="z-fila-cartas">${cs.map((c) => carta(c, { mini: true, piezas: M.piezas })).join("")}</div></div>`).join("")}</div>` : ""}
     ${marcadorHTML(V)}
     ${ganoPartida
-      ? `<div class="z-acc">${local ? `<button class="btn" data-z="practica">Otra partida</button>` : creador ? `<button class="btn" data-z="otra">Otra partida</button><button class="btn sec" data-z="otra" data-v="1">Otra con revancha</button>` : `<span class="sub">Quien abrió la mesa puede empezar otra.</span>`}<button class="btn linea" data-z="lobby">Volver</button></div>`
+      ? `<div class="z-acc">${local ? `<button class="btn" data-z="practica">Otra partida</button>` : creador ? `<button class="btn" data-z="otra">Otra partida</button><button class="btn sec" data-z="otra" data-v="1">Otra con revancha</button>` : `<span class="sub">Quien abrió la mesa puede empezar otra.</span>`}<button class="btn linea" data-z="lobby">Volver</button>${creador ? `<button class="btn peligro" data-z="cerrar-mesa">Cerrar la mesa</button>` : ""}</div>`
       : `<div class="z-acc"><button class="btn" data-z="a" data-t="seguir">Siguiente mano</button></div><div class="sub z-centro" id="z-cuenta"></div>`}
   </div></div>`;
 }
@@ -577,8 +595,6 @@ function vMesa(V) {
   const M = V.mano, yo = V.yo;
   const otros = Array.from({ length: V.n }, (_, s) => s).filter((s) => s !== (yo?.asiento ?? -99));
   const A = yo?.acciones || [];
-  const senas = A.find((a) => a.t === "sena");
-  const acusar = A.filter((a) => a.t === "acusar");
   const espectador = !yo;
   const reglaMuda = M.reglas.includes(5);
   programarSeguir(V);
@@ -593,12 +609,10 @@ function vMesa(V) {
       ${tapeteHTML(V)}
     </div>
     <div class="z-pie">
-      ${acusar.length ? `<div class="z-acc">${acusar.map((a) => `<button class="chip z-acusar" data-z="acusar" data-v="${a.sena}">👀 ${nom1(V, M.senas.find((x) => x.id === a.sena)?.de)} hizo una seña: ¿qué viste?</button>`).join("")}</div>` : ""}
       ${botonesAccion(V)}
       ${miManoHTML(V)}
-      ${yo ? `<div class="z-mios"><span class="z-env">Envido ${yo.envido}${yo.flor != null ? ` · Flor ${yo.flor}` : ""}</span>
-        ${yo && M.activos?.[yo.asiento] && senas ? `<button class="chip" data-z="sena">😉 Seña</button>` : ""}
-        <button class="chip" data-z="reaccion">💬${reglaMuda ? " 🤐" : ""}</button>
+      ${yo ? `<div class="z-mios"><span class="z-env">${yo.envido != null ? `Envido ${yo.envido}${yo.flor != null ? ` · Flor ${yo.flor}` : ""}` : M.ciegas ? "🙈 A ciegas" : ""}</span>
+        ${A.some((a) => a.t === "reaccion") ? `<button class="chip" data-z="reaccion">💬</button>` : reglaMuda ? `<span class="chip z-callado">🤐 Mano muda</span>` : ""}
         ${espectador ? "" : `<button class="chip" data-z="log">📜</button>`}</div>` : ""}
     </div>
     ${finManoHTML(V)}
@@ -633,9 +647,8 @@ function hojaReglas(soloVira) {
       <p><b>Bazas:</b> gana la mano quien gane 2 bazas; si no, el de la primera baza no parda; si todas son pardas, la mano. Desde la segunda baza puedes tirar una carta tapada (pierde siempre).</p>
       <p><b>Gritos:</b> Truco 3 · Retruco 6 · Vale nueve 9 · Vale partido gana la partida. «No quiero» te saca de la mano y regala lo que valía antes del grito. Solo sube quien aceptó el último grito.</p>
       <p><b>Envido</b> (2, real envido 5) y <b>flor</b> (3) se cantan en la primera baza antes de tirar. Puedes mentir en tus puntos: si te pillan, los puntos van al segundo.</p>
-      <p><b>Gallo y Cacería:</b> el que va solo primero es el Gallo. Con 16 o más, los otros pueden aliarse contra él esa mano (con señas). Si gana el Gallo, cobra doble.</p>
+      <p><b>Gallo y Cacería:</b> el que va solo primero es el Gallo. Con 16 o más, los otros pueden aliarse contra él esa mano. Si gana el Gallo, cobra doble.</p>
       <p><b>Ñapa:</b> si vas 10 puntos o más atrás del primero, recibes una carta extra y botas una.</p>
-      <p class="sub">En la app: las señas se mandan con el botón 😉 a tu compañero. Los rivales ven que hiciste una seña (no cuál) y pueden acusarte adivinándola.</p>
     </div>
     <div class="eyebrow" style="margin:18px 0 8px">La vira manda</div>
     ${[1, 2, 3, 4, 5, 6, 7, 10, 11, 12].map(fila).join("")}`}`);
@@ -644,12 +657,12 @@ const REGLAS_LARGAS = {
   1: "Todo vale el doble: la mano, el envido, la flor y los gritos (truco 6, retruco 12, vale nueve 18).",
   2: "Cada uno pone una carta boca arriba que todos ven. Hay que jugarla en alguna baza.",
   3: "Gana la mano quien gane la tercera baza (si es parda, la segunda; luego la primera). Siempre se juegan las tres.",
-  4: "Se canta y se grita por turnos; después todos tiran la primera carta boca abajo a la vez.",
-  5: "Prohibido hablar: los cantos salen como gestos y el envido se enseña con las cartas. Si mandas una reacción, regalas 1 punto a cada rival.",
+  4: "Nadie ve sus cartas, ni las propias. En cada una de las tres bazas se canta y se grita por turnos, y luego todos tiran a la vez una carta sin verla.",
+  5: "Prohibido hablar: no se pueden mandar mensajes, los cantos salen como gestos y el envido se enseña con las cartas.",
   6: "La jerarquía se voltea: los cuatros son las más fuertes y el perico la más débil.",
   7: "Antes de cantar nada, cada uno le pasa una carta boca abajo al siguiente (con 4, a su pareja).",
   10: "Se voltean dos cartas más y la mano se juega con las reglas de las dos. Las piezas las marca el 10.",
-  11: "Nadie puede decir no quiero a un grito, y no existe vale partido.",
+  11: "Nadie puede decir no quiero, ni a los gritos ni al envido: todo se quiere. No existe vale partido.",
   12: "La mano arranca valiendo truco (3). El primer grito es retruco.",
 };
 
@@ -668,6 +681,7 @@ function hojaMenu() {
       ${ausentes.map(({ a, s }) => `<button class="btn linea full" data-z="a-bot" data-v="${s}">🤖 Poner un bot en lugar de ${esc(a.nombre)}</button>`).join("")}
       ${local ? `<button class="btn peligro full" data-z="dejar-practica">Dejar la práctica</button>`
         : V?.yo && m?.sala?.estado === "jugando" ? `<button class="btn peligro full" data-z="abandonar">Abandonar la partida (te reemplaza un bot)</button>` : ""}
+      ${!local && creador && m?.sala && m.sala.estado !== "cancelada" ? `<button class="btn peligro full" data-z="cerrar-mesa">Cerrar la mesa para todos</button>` : ""}
     </div>`);
 }
 
@@ -681,25 +695,17 @@ function hojaLog() {
     ${hist.length ? `<div class="eyebrow" style="margin:18px 0 8px">Manos anteriores</div><div class="z-log-lista">${hist.map((h) => `<div>Mano ${h.num} · vira ${Z.nombreCarta(h.vira)} · ${h.puntos.length ? h.puntos.map(([e, p]) => `+${p} ${V.n === 4 ? `pareja ${e ? "B" : "A"}` : nom1(V, e)}`).join(", ") : "sin puntos"}</div>`).join("")}</div>` : ""}`);
 }
 
-function hojaSenas(acusar) {
-  const V = vistaActual();
-  const de = acusar ? V.mano.senas.find((x) => x.id === +acusar)?.de : null;
-  B().abrirHoja(`${B().cabHoja(acusar ? `¿Qué seña hizo ${nom1(V, de)}?` : "Hacer una seña", acusar ? "Acusar" : "Solo la ve tu compañero")}
-    <p class="sub">${acusar ? "Si aciertas, ganas 1 punto. Si te equivocas, el punto es para él." : "Los rivales verán que hiciste una seña (no cuál) y pueden intentar adivinarla: si aciertan, ganan 1 punto."}</p>
-    <div class="z-senas">${Object.entries(Z.SENAS).map(([k, t]) => `<button class="chip" data-z="${acusar ? "acusar-ok" : "sena-ok"}" data-v="${k}" ${acusar ? `data-s="${acusar}"` : ""}>${{ perico: "😉 ", perica: "😜 ", "1e": "🤨 ", "1b": "😗 ", "7e": "😏 ", "7o": "🙃 ", tres: "😬 ", nada: "😑 " }[k]}${esc(t)}</button>`).join("")}</div>`);
-}
 
 function hojaReacciones() {
   const V = vistaActual();
-  const muda = V?.mano?.reglas?.includes(5) && V.fase === "mano";
-  B().abrirHoja(`${B().cabHoja("Decir algo", muda ? "🤐 ¡Mano muda!" : "A toda la mesa")}
-    ${muda ? `<div class="banner error">En la mano muda está prohibido hablar: si mandas algo, regalas 1 punto a cada rival.</div>` : ""}
+  if (!V?.yo?.acciones?.some((a) => a.t === "reaccion")) return toast("🤐 En la mano muda no se puede hablar", true);
+  B().abrirHoja(`${B().cabHoja("Decir algo", "A toda la mesa")}
     <div class="z-senas">${Object.entries(Z.REACCIONES).map(([k, t]) => `<button class="chip" data-z="reaccion-ok" data-v="${k}">${esc(t)}</button>`).join("")}</div>`);
 }
 
 function hojaMentir() {
   const V = vistaActual();
-  B().abrirHoja(`${B().cabHoja("¿Cuántos dices?", `Tienes ${V.yo.envido}`)}
+  B().abrirHoja(`${B().cabHoja("¿Cuántos dices?", V.yo.envido != null ? `Tienes ${V.yo.envido}` : "A ciegas: no sabes tus puntos")}
     <p class="sub">Puedes mentir. Si ganas el envido con una mentira, al final enseñas las cartas y los puntos pasan al segundo.</p>
     <div class="z-numeros">${Array.from({ length: 38 }, (_, i) => `<button class="chip ${i === V.yo.envido ? "on" : ""}" data-z="decir" data-v="${i}">${i}</button>`).join("")}</div>`);
 }
@@ -765,6 +771,12 @@ document.addEventListener("click", async (ev) => {
       if (!confirm("¿Abandonar la partida? Un bot jugará por ti (puedes volver desde el menú).")) return;
       B().cerrarHoja(); await mesaAccion("salir", {}, "Un bot juega por ti"); return;
     }
+    case "cerrar-mesa": {
+      if (!confirm("¿Cerrar la mesa? La partida termina para todos y nadie más podrá entrar.")) return;
+      B().cerrarHoja();
+      await mesaAccion("cancelar", {}, "Mesa cerrada");
+      location.hash = "#cartas"; return;
+    }
     case "volver": B().cerrarHoja(); return mesaAccion("volver", {}, "¡De vuelta en la mesa!");
     case "a-bot": B().cerrarHoja(); return mesaAccion("a_bot", { asiento: +v }, "Un bot toma su lugar");
     case "compartir": {
@@ -774,26 +786,22 @@ document.addEventListener("click", async (ev) => {
     }
     case "menu": return hojaMenu();
     case "log": return hojaLog();
-    case "sena": return hojaSenas();
-    case "acusar": return hojaSenas(v);
-    case "sena-ok": B().cerrarHoja(); return jugar({ t: "sena", v });
-    case "acusar-ok": B().cerrarHoja(); return jugar({ t: "acusar", sena: +el.dataset.s, v });
     case "reaccion": return hojaReacciones();
     case "reaccion-ok": B().cerrarHoja(); return jugar({ t: "reaccion", v });
     case "mentir": return hojaMentir();
     case "decir": B().cerrarHoja(); return jugar({ t: "declarar", v: +v });
     case "carta": {
       const A = V?.yo?.acciones || [];
-      if (!A.some((a) => a.c === v && ["jugar", "descartar", "pasar", "aire"].includes(a.t))) return;
+      if (!A.some((a) => claveAccion(a) === v && ["jugar", "descartar", "pasar", "aire"].includes(a.t))) return;
       if (st.sel === v && V.mano.fase === "juego") { // segundo toque: tirar
         st.sel = null;
-        return jugar({ t: "jugar", c: v, ...(st.tapada ? { tapada: true } : {}) });
+        return jugar({ t: "jugar", ...paramCarta(v), ...(st.tapada ? { tapada: true } : {}) });
       }
       st.sel = v; st.tapada = false; vibrar(10); pintar(); return;
     }
     case "tapada": st.tapada = !st.tapada; return pintar();
-    case "tirar": { const c = st.sel; if (!c) return; return jugar({ t: "jugar", c, ...(st.tapada ? { tapada: true } : {}) }); }
-    case "simul": { const c = st.sel; if (!c) return; return jugar({ t: el.dataset.t, c }); }
+    case "tirar": { const k = st.sel; if (!k) return; return jugar({ t: "jugar", ...paramCarta(k), ...(st.tapada ? { tapada: true } : {}) }); }
+    case "simul": { const k = st.sel; if (!k) return; return jugar({ t: el.dataset.t, ...paramCarta(k) }); }
     case "flor": {
       if (V?.yo?.flor == null && !confirm("No tienes flor. Si la cantas y es falsa, cada rival gana 3 puntos. ¿Cantarla de farol?")) return;
       return jugar({ t: "flor" });

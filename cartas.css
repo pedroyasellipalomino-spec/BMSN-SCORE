@@ -224,3 +224,8 @@ body.en-mesa main { max-width: none; padding: 0; margin: 0; }
   body.en-cartas:not(.en-mesa) main { max-width: 900px; }
   .z-mesa { max-width: 900px; }
 }
+
+.z-callado { cursor: default; opacity: .8; }
+.z-mimano.ciegas .carta.toca { cursor: pointer; }
+.z-jugada.previa { opacity: .55; }
+.z-bazas { margin-top: 12px; }

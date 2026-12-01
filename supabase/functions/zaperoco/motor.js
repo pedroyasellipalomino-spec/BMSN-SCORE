@@ -14,16 +14,15 @@ export const REGLAS = {
   1: { nombre: "¡Zaperoco!", corto: "Todo vale el doble" },
   2: { nombre: "Carta al aire", corto: "Cada uno juega con una carta a la vista" },
   3: { nombre: "La última manda", corto: "Gana quien gane la tercera baza" },
-  4: { nombre: "Mano a ciegas", corto: "La primera carta se tira boca abajo, todos a la vez" },
-  5: { nombre: "Mano muda", corto: "Prohibido hablar: todo va con gestos" },
+  4: { nombre: "Mano a ciegas", corto: "Nadie ve sus cartas: las tres bazas se juegan a ciegas" },
+  5: { nombre: "Mano muda", corto: "Prohibido hablar: no se pueden mandar mensajes" },
   6: { nombre: "Mundo al revés", corto: "Los cuatros mandan y el perico es la más débil" },
   7: { nombre: "Cambalache", corto: "Cada uno le pasa una carta al siguiente" },
   10: { nombre: "Doble vira", corto: "Se juega con las reglas de dos viras más" },
-  11: { nombre: "Caballo desbocado", corto: "Nadie puede decir no quiero a un grito" },
+  11: { nombre: "Caballo desbocado", corto: "Nadie puede decir no quiero: ni a los gritos ni al envido" },
   12: { nombre: "Mano del Rey", corto: "La mano arranca valiendo truco" },
 };
 export const GRITOS = ["", "Truco", "Retruco", "Vale nueve", "Vale partido"];
-export const SENAS = { perico: "el perico", perica: "la perica", "1e": "el 1 de espadas", "1b": "el 1 de bastos", "7e": "el 7 de espadas", "7o": "el 7 de oros", tres: "un tres", nada: "nada bueno" };
 export const REACCIONES = { bien: "👏 ¡Bien jugado!", rapido: "⏩ ¡Dale, juega!", risa: "😂", fuego: "🔥", llorar: "😭", ojo: "👀 Te tengo vigilado", farol: "🃏 Eso es farol", suerte: "🍀 Qué suerte" };
 
 const num = (c) => parseInt(c, 10);
@@ -82,12 +81,6 @@ export function puntosFlor(cartas, pz) {
   if (!piezas.length) return resto.reduce((s, c) => s + cara(c), 0) + 20;
   const top = piezas.reduce((a, b) => (valorEnvido(a, pz) >= valorEnvido(b, pz) ? a : b));
   return valorEnvido(top, pz) + cartas.filter((c) => c !== top).reduce((s, c) => s + cara(c), 0);
-}
-function categoriaSena(c, pz) {
-  if (c === pz.perico) return "perico"; if (c === pz.perica) return "perica";
-  if (["1e", "1b", "7e", "7o"].includes(c)) return c;
-  if (num(c) === 3) return "tres";
-  return null;
 }
 
 // ---------- Partida ----------
@@ -173,7 +166,6 @@ function empezarMano(E, primera = false) {
     envido: null,
     flor: [],
     pila: [],
-    senas: [], muda: [],
     ciegas: null,
     log: [], resultado: null, restoMazo: mazo.length,
   };
@@ -205,25 +197,22 @@ function avanzarPrevias(E) {
   }
   // Empieza el juego
   m.iniciales = m.manos.map((h) => [...h]);
-  if (m.reglas.includes(4)) {
-    m.fase = "ciegasCantos";
-    m.ciegas = { listos: [] };
-    nuevaBaza(E, m.mano);
-  } else {
-    m.fase = "juego";
-    nuevaBaza(E, m.mano);
-  }
+  m.fase = "juego";
+  nuevaBaza(E, m.mano);
 }
+
+/** Mano a ciegas: nadie ve sus cartas (ni las propias) hasta que se juegan. */
+export const aCiegas = (m) => !!m && m.reglas.includes(4) && m.fase !== "fin";
 
 function cerrarPrevia(E) {
   const m = E.mano, f = m.fase;
   if (f === "napa") {
-    for (const [s, c] of Object.entries(m.elec)) { m.manos[s] = m.manos[s].filter((x) => x !== c); logar(E, { k: "napa", s: +s, c, para: [+s] }); }
+    for (const [s, c] of Object.entries(m.elec)) { m.manos[s] = m.manos[s].filter((x) => x !== c); logar(E, { k: "napa", s: +s, c: aCiegas(m) ? null : c, para: [+s] }); }
   } else if (f === "cambalache") {
     const destino = (s) => (E.n === 4 ? (s + 2) % 4 : sig(E, s));
     const pasa = Object.entries(m.elec).map(([s, c]) => [+s, c]);
     for (const [s, c] of pasa) m.manos[s] = m.manos[s].filter((x) => x !== c);
-    for (const [s, c] of pasa) { const d = destino(s); m.manos[d].push(c); logar(E, { k: "cambalache", s, d, c, para: [s, d] }); }
+    for (const [s, c] of pasa) { const d = destino(s); m.manos[d].push(c); logar(E, { k: "cambalache", s, d, c: aCiegas(m) ? null : c, para: [s, d] }); }
     logar(E, { k: "cambalacheHecho" });
   } else if (f === "aire") {
     for (const [s, c] of Object.entries(m.elec)) { m.aire[s].push(c); logar(E, { k: "aire", s: +s, c }); }
@@ -250,6 +239,8 @@ function nuevaBaza(E, abre) {
   if (!m.activos[abre]) abre = ordenDesde(E, abre, (s) => m.activos[s])[0];
   m.bazas.push({ abre, jugadas: [], ganador: undefined });
   m.turno = abre;
+  // A ciegas, cada baza: primero cantos y gritos por turno; luego todos tiran a la vez sin ver
+  if (m.reglas.includes(4)) { m.fase = "ciegasCantos"; m.ciegas = { listos: [] }; }
 }
 const bazaActual = (m) => m.bazas[m.bazas.length - 1];
 const jugoEnBaza = (b, s) => b.jugadas.some((j) => j.s === s);
@@ -339,13 +330,6 @@ function puedeFlor(E, s) {
   const m = E.mano;
   return m.bazas.length === 1 && !jugoEnBaza(m.bazas[0], s) && !m.flor.includes(s) && (!m.envido || m.envido.estado !== "hecho") && m.activos[s];
 }
-function companeros(E, s) {
-  const m = E.mano;
-  if (m.caceria && E.n === 4 && E.equipos[s] === m.caceria.gallo) return [];
-  if (E.n === 3 && !(m.caceria && m.bandos[s] === 1)) return [];
-  if (E.n === 2) return [];
-  return ordenDesde(E, 0, (x) => x !== s && m.bandos[x] === m.bandos[s] && m.activos[x]);
-}
 const enJuego = (m) => ["juego", "ciegasCantos", "ciegasCartas"].includes(m.fase);
 
 /** Lista de acciones que puede hacer el asiento `s` ahora. */
@@ -355,12 +339,15 @@ export function accionesPosibles(E, s) {
   if (E.fase === "finMano") return [{ t: "seguir" }, { t: "reaccion", opciones: Object.keys(REACCIONES) }];
 
   // Fases simultáneas
+  // A ciegas las cartas se eligen por posición (i), sin saber cuál es
+  const ciega = aCiegas(m);
+  const conCarta = (t, i, extra = {}) => (ciega ? { t, i, ...extra } : { t, c: m.manos[s][i], ...extra });
   const sim = SIMULTANEAS[m.fase];
   if (sim && m.pend.includes(s) && !(s in m.elec)) {
     if (sim === "caceria") A.push({ t: "caceria", v: true }, { t: "caceria", v: false });
-    else for (const c of m.manos[s]) A.push({ t: sim, c });
+    else m.manos[s].forEach((_, i) => A.push(conCarta(sim, i)));
   }
-  if (m.fase === "ciegasCartas" && m.activos[s] && !(s in m.ciegas.elec)) for (const c of m.manos[s]) A.push({ t: "jugar", c });
+  if (m.fase === "ciegasCartas" && m.activos[s] && !(s in m.ciegas.elec)) m.manos[s].forEach((_, i) => A.push(conCarta("jugar", i)));
 
   const top = m.pila[m.pila.length - 1];
   if (top && top.cola[0] === s) {
@@ -371,13 +358,17 @@ export function accionesPosibles(E, s) {
       if (puedeEnvido(E, s)) A.push({ t: "envido" });
       if (puedeFlor(E, s)) A.push({ t: "flor" });
     } else if (top.t === "envido") {
-      A.push({ t: "quiero" }, { t: "no_quiero" });
+      A.push({ t: "quiero" });
+      if (!m.reglas.includes(11)) A.push({ t: "no_quiero" });
       if (top.nivel === 1) A.push({ t: "subir" });
       if (puedeFlor(E, s)) A.push({ t: "flor" });
     } else if (top.t === "declarar") {
-      const real = puntosEnvido(m.iniciales[s], m.piezas);
-      A.push({ t: "declarar", v: real, real: true });
-      if (!m.reglas.includes(5)) A.push({ t: "declarar", opciones: Array.from({ length: 38 }, (_, i) => i) });
+      // En mano muda los puntos se enseñan (no se dicen); a ciegas no sabes tus puntos
+      if (m.reglas.includes(5)) A.push({ t: "ensenar" });
+      else {
+        if (!ciega) A.push({ t: "declarar", v: puntosEnvido(m.iniciales[s], m.piezas), real: true });
+        A.push({ t: "declarar", opciones: Array.from({ length: 38 }, (_, i) => i) });
+      }
       if (m.envido.decl.some((d) => d.v != null)) A.push({ t: "son_buenas" });
     }
   } else if (!top && enJuego(m) && m.turno === s && m.activos[s]) {
@@ -393,27 +384,23 @@ export function accionesPosibles(E, s) {
       if (puedeFlor(E, s)) A.push({ t: "flor" });
       if (puedeGritar) A.push({ t: "gritar" });
       const primera = m.bazas.length === 1;
-      for (const c of m.manos[s]) {
-        A.push({ t: "jugar", c });
-        if (!primera && !m.aire[s].includes(c)) A.push({ t: "jugar", c, tapada: true });
-      }
+      m.manos[s].forEach((c, i) => {
+        A.push(conCarta("jugar", i));
+        if (!primera && !ciega && !m.aire[s].includes(c)) A.push({ t: "jugar", c, tapada: true });
+      });
     }
   }
 
-  // Señas, acusaciones y reacciones
-  if (enJuego(m) && m.activos[s]) {
-    if (companeros(E, s).length) A.push({ t: "sena", opciones: Object.keys(SENAS) });
-    for (const x of m.senas) if (!x.acusada && m.bandos[x.de] !== m.bandos[s]) A.push({ t: "acusar", sena: x.id, opciones: Object.keys(SENAS) });
-  }
-  A.push({ t: "reaccion", opciones: Object.keys(REACCIONES) });
+  // Mensajes a la mesa (en la mano muda no se puede hablar)
+  if (!m.reglas.includes(5)) A.push({ t: "reaccion", opciones: Object.keys(REACCIONES) });
   return A;
 }
 
 function permitida(A, a) {
   return A.some((x) => {
     if (x.t !== a.t) return false;
-    if (x.opciones) return x.opciones.includes(a.v) && (x.sena === undefined || x.sena === a.sena);
-    return (x.c ?? null) === (a.c ?? null) && !!x.tapada === !!a.tapada && (x.v ?? null) === (a.v ?? null);
+    if (x.opciones) return x.opciones.includes(a.v);
+    return (x.c ?? null) === (a.c ?? null) && (x.i ?? null) === (a.i ?? null) && !!x.tapada === !!a.tapada && (x.v ?? null) === (a.v ?? null);
   });
 }
 
@@ -440,25 +427,12 @@ export function aplicar(E0, s, a) {
 
 function ejecutar(E, s, a) {
   const m = E.mano;
+  if (a.i != null) a = { ...a, c: m.manos[s][a.i] }; // a ciegas: la carta en esa posición
   switch (a.t) {
     case "seguir": return empezarMano(E);
     case "reaccion":
       logar(E, { k: "reaccion", s, v: a.v });
-      if (m.reglas.includes(5) && E.fase === "mano" && !m.resultado) { m.muda.push(s); logar(E, { k: "hablo", s }); }
       return;
-    case "sena": {
-      const id = m.senas.length + 1;
-      m.senas.push({ id, de: s, v: a.v, acusada: null });
-      logar(E, { k: "sena", s, id });
-      logar(E, { k: "senaVista", s, id, v: a.v, para: [s, ...companeros(E, s)] });
-      return;
-    }
-    case "acusar": {
-      const x = m.senas.find((y) => y.id === a.sena);
-      x.acusada = { por: s, v: a.v };
-      logar(E, { k: "acusa", s, de: x.de, v: a.v });
-      return;
-    }
     case "descartar": case "pasar": case "aire": case "caceria":
       m.elec[s] = a.t === "caceria" ? a.v : a.c;
       if (a.t === "caceria" && !a.v) { // un "no" basta para que no haya cacería
@@ -469,7 +443,7 @@ function ejecutar(E, s, a) {
     case "listo": {
       m.ciegas.listos.push(s);
       logar(E, { k: "listo", s });
-      const faltan = ordenDesde(E, m.mano, (x) => m.activos[x] && !m.ciegas.listos.includes(x));
+      const faltan = ordenDesde(E, bazaActual(m).abre, (x) => m.activos[x] && !m.ciegas.listos.includes(x));
       if (faltan.length) m.turno = faltan[0];
       else { m.fase = "ciegasCartas"; m.ciegas.elec = {}; m.turno = null; }
       return;
@@ -525,10 +499,10 @@ function ejecutar(E, s, a) {
     }
     case "quiero": case "no_quiero": case "subir":
       return responder(E, s, a.t);
-    case "declarar": case "son_buenas": {
+    case "declarar": case "son_buenas": case "ensenar": {
       const top = m.pila[m.pila.length - 1];
       top.cola.shift();
-      const v = a.t === "declarar" ? a.v : null;
+      const v = a.t === "ensenar" ? puntosEnvido(m.iniciales[s], m.piezas) : a.t === "declarar" ? a.v : null;
       m.envido.decl.push({ s, v });
       const mostrar = m.reglas.includes(5) && v != null; // en mano muda los puntos se enseñan con las cartas
       logar(E, { k: "declara", s, v, cartas: mostrar ? m.iniciales[s] : undefined });
@@ -676,13 +650,6 @@ function finMano(E, motivo, ladoGanador) {
     else items.push({ tipo: "mano", s: cobra, pts: valor * factor(cobra), texto: (m.truco.nivel ? GRITOS[m.truco.nivel] : "La mano") + (factor(cobra) > 1 ? " (Gallo ×2)" : "") });
   }
 
-  // 4. Señas y mano muda
-  for (const x of m.senas) if (x.acusada) {
-    mostrar[x.de] = m.iniciales[x.de];
-    const acierta = x.acusada.v === x.v;
-    items.push({ tipo: "sena", s: acierta ? x.acusada.por : x.de, pts: 1, texto: acierta ? `Seña cazada (${SENAS[x.v]})` : "Acusación falsa" });
-  }
-  for (const s of m.muda) for (const r of rivalesDe(s)) items.push({ tipo: "muda", s: r, pts: 1, texto: "Habló en la mano muda", de: s });
 
   // Anotar en orden; el primero que llega a la meta gana ahí mismo
   for (const it of items) {
@@ -704,7 +671,7 @@ export function vista(E, s = -1) {
   const m = E.mano, fin = m.fase === "fin";
   const top = m.pila[m.pila.length - 1];
   const yo = s >= 0 && s < E.n ? s : -1;
-  const mios = yo >= 0 ? [yo, ...companeros(E, yo)] : [];
+  const ciega = aCiegas(m);
   return {
     n: E.n, meta: E.meta, rapida: E.rapida, equipos: E.equipos, marcador: E.marcador, rep: E.rep, numMano: E.numMano,
     fase: E.fase, ganador: E.ganador, umbralCaceria: E.umbralCaceria, distNapa: E.distNapa, gallo: gallo(E),
@@ -720,16 +687,15 @@ export function vista(E, s = -1) {
       flor: m.flor,
       pila: top ? { t: top.t, nivel: top.nivel, de: top.de, espera: top.cola[0], cola: top.cola } : null,
       esperando: esperandoA(E),
-      senas: m.senas.map((x) => ({ id: x.id, de: x.de, acusada: x.acusada, v: mios.includes(x.de) || fin ? x.v : null })),
+      ciegas: ciega,
       log: m.log.filter((l) => !l.para || l.para.includes(yo)).slice(-40),
       resultado: m.resultado,
     },
     yo: yo >= 0 ? {
-      asiento: yo, cartas: m.manos[yo], acciones: accionesPosibles(E, yo),
-      envido: puntosEnvido((m.iniciales || m.manos)[yo].slice(0, 4), m.piezas),
-      flor: m.iniciales ? puntosFlor(m.iniciales[yo], m.piezas) : null,
-      eleccion: SIMULTANEAS[m.fase] ? m.elec[yo] ?? null : m.fase === "ciegasCartas" ? m.ciegas.elec[yo] ?? null : null,
-      companeros: companeros(E, yo),
+      asiento: yo, cartas: ciega ? m.manos[yo].map((c) => (m.aire[yo].includes(c) ? c : null)) : m.manos[yo], acciones: accionesPosibles(E, yo),
+      envido: ciega ? null : puntosEnvido((m.iniciales || m.manos)[yo].slice(0, 4), m.piezas),
+      flor: ciega ? null : m.iniciales ? puntosFlor(m.iniciales[yo], m.piezas) : null,
+      eleccion: ciega ? null : SIMULTANEAS[m.fase] ? m.elec[yo] ?? null : m.fase === "ciegasCartas" ? m.ciegas.elec[yo] ?? null : null,
     } : null,
   };
 }
@@ -737,8 +703,16 @@ export function vista(E, s = -1) {
 // ---------- Bot ----------
 /** Elige una acción razonable para el asiento `s` (para bots y para jugadores ausentes). */
 export function bot(E, s, rnd = Math.random) {
+  const a = botElige(E, s, rnd);
   const m = E.mano;
-  const A = accionesPosibles(E, s).filter((a) => !["reaccion", "sena", "acusar"].includes(a.t));
+  if (!a || !aCiegas(m) || a.c == null) return a;
+  // A ciegas el bot tampoco ve: elige una posición al azar
+  const n = m.manos[s].length;
+  return { t: a.t, i: Math.floor(rnd() * n) };
+}
+function botElige(E, s, rnd) {
+  const m = E.mano;
+  const A = accionesPosibles(E, s).filter((a) => a.t !== "reaccion");
   if (!A.length) return null;
   const tiene = (t) => A.find((a) => a.t === t);
   if (tiene("seguir")) return { t: "seguir" };
@@ -752,7 +726,8 @@ export function bot(E, s, rnd = Math.random) {
   if (tiene("aire")) return { t: "aire", c: mano[0] };
   if (tiene("caceria")) return { t: "caceria", v: fuerzaMano > 9 || rnd() < 0.5 };
 
-  if (tiene("son_buenas")) return rnd() < 0.08 && env < 25 ? { t: "son_buenas" } : { t: "declarar", v: env };
+  if (tiene("ensenar")) return { t: "ensenar" };
+  if (A.some((a) => a.t === "declarar")) return tiene("son_buenas") && rnd() < 0.08 && env < 25 ? { t: "son_buenas" } : { t: "declarar", v: aCiegas(m) ? 20 + Math.floor(rnd() * 13) : env };
   const top = m.pila[m.pila.length - 1];
   if (top && top.t === "envido") {
     if (tiene("flor") && m.iniciales && puntosFlor(m.iniciales[s], m.piezas) != null) return { t: "flor" };
@@ -773,6 +748,7 @@ export function bot(E, s, rnd = Math.random) {
   if (tiene("listo")) return { t: "listo" };
 
   const jugables = A.filter((a) => a.t === "jugar" && !a.tapada);
+  if (aCiegas(m)) return { t: "jugar", c: mano[0] };
   if (!jugables.length) return A[0];
   if (m.fase === "ciegasCartas") return { t: "jugar", c: mano[Math.floor(mano.length / 2)] };
   const b = bazaActual(m);
