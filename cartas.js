@@ -1,8 +1,8 @@
 /* BMSN — 🃏 Zaperoco: lobby de mesas, mesa en tiempo real y práctica contra bots.
    Las reglas viven en zaperoco/motor.js. En línea, el servidor (función `zaperoco`) es el árbitro:
    aquí solo se pinta lo que cada uno puede ver y se envían las jugadas. */
-import * as Z from "./zaperoco/motor.js?v=35";
-import { caraSVG, dorsoSVG } from "./zaperoco/naipes.js?v=35";
+import * as Z from "./zaperoco/motor.js?v=36";
+import { caraSVG, dorsoSVG } from "./zaperoco/naipes.js?v=36";
 
 const B = () => window.BMSN;
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -168,7 +168,7 @@ function filaSala(x) {
   const estado = x.estado === "espera" ? (faltan ? `Falta${faltan > 1 ? "n" : ""} ${faltan}` : "Lista para empezar") : x.estado === "jugando" ? "En juego" : "Terminada";
   return `<button class="z-sala" data-z="ir" data-v="${x.codigo}">
     <div class="z-sala-av">${x.asientos.map((a) => (a ? av(a, "sm") : `<span class="av sm z-libre">+</span>`)).join("")}</div>
-    <div class="z-sala-txt"><b>Mesa ${esc(x.codigo)}</b><span class="sub">${n} jugadores${n === 4 ? " (parejas)" : ""} · a ${x.opciones?.rapida ? 15 : 24} · ${estado}</span></div>
+    <div class="z-sala-txt"><b>Mesa ${esc(x.codigo)}</b><span class="sub">${n} jugadores${n === 4 ? " (parejas)" : ""} · ${tipoPartida(x.opciones)} · ${estado}</span></div>
     <span class="z-flecha">→</span></button>`;
 }
 
@@ -293,7 +293,7 @@ function vEspera() {
       </div></div>`;
   };
   return `<div class="z-espera">
-    <div class="z-espera-cab"><button class="z-atras" data-z="lobby" aria-label="Volver">←</button><div><div class="eyebrow">Mesa · ${n} jugadores${x.opciones?.rapida ? " · rápida a 15" : " · a 24"}</div><div class="h2">Código ${esc(x.codigo)}</div></div></div>
+    <div class="z-espera-cab"><button class="z-atras" data-z="lobby" aria-label="Volver">←</button><div><div class="eyebrow">Mesa · ${n} jugadores · ${tipoPartida(x.opciones)}</div><div class="h2">Código ${esc(x.codigo)}</div></div></div>
     <div class="z-asientos">${x.asientos.map(asiento).join("")}</div>
     ${n === 4 ? `<p class="sub">Con 4 se juega en parejas: los asientos 1 y 3 contra 2 y 4. Cámbiate de asiento para elegir pareja.</p>` : ""}
     <div class="z-botones">
@@ -314,15 +314,16 @@ function hojaPractica() {
     <div class="eyebrow" style="margin:16px 0 8px">Jugadores</div>
     <div class="seg z-seg" id="z-pn">${[2, 3, 4].map((n) => `<button type="button" class="${n === 3 ? "on" : ""}" data-zp="${n}">${n}${n === 4 ? " (parejas)" : ""}</button>`).join("")}</div>
     <div class="eyebrow" style="margin:16px 0 8px">Partida</div>
-    <div class="seg z-seg" id="z-pr"><button type="button" class="on" data-zr="0">Normal a 24</button><button type="button" data-zr="1">Rápida a 15</button></div>
+    <div class="seg z-seg" id="z-pr"><button type="button" class="on" data-zr="0">Normal a 24</button><button type="button" data-zr="1">Rápida a 15</button><button type="button" data-zr="loco">Loco 🌶️ a 48</button></div>
+    <p class="sub z-loco-txt">🌶️ Loco: dos viras en cada mano y una ruleta de caos que cambia las reglas cada mano.</p>
     <div class="pie-hoja"><button class="btn full" data-z="empezar-practica">Empezar</button></div>`);
 }
-function empezarPractica(n, rapida) {
+function empezarPractica(n, rapida, loco) {
   salirLocal();
   const yo = miPersona();
   const asientos = Array.from({ length: n }, (_, s) => (s === 0 ? { persona_id: yo?.id || null, nombre: yo?.nombre || "Tú", emoji: yo?.emoji, foto: yo?.foto, color: yo?.color } : { nombre: NOMBRES_BOT[s - 1], bot: true }));
   const semilla = Number(new URLSearchParams(location.search).get("semilla")) || undefined; // solo para pruebas
-  st.local = { E: Z.nuevaPartida({ n, rapida, semilla }), asientos };
+  st.local = { E: Z.nuevaPartida({ n, rapida, loco, semilla }), asientos };
   B().cerrarHoja();
   st.vistoLog = {};
   if (location.hash !== "#cartas/practica") location.hash = "#cartas/practica";
@@ -343,7 +344,7 @@ function pasoBots() {
   const L = st.local;
   if (!L) return;
   clearTimeout(L.timer);
-  if (L.E.fase !== "mano") return;
+  if (L.E.fase === "fin") return;
   const bots = Z.esperandoA(L.E).filter((s) => s !== 0);
   if (!bots.length) return;
   L.timer = setTimeout(() => {
@@ -399,6 +400,25 @@ function textoEvento(V, ev) {
     case "sale": return `${n(ev.s)} sale de la mano`;
     case "reaccion": return `${n(ev.s)}: ${Z.REACCIONES[ev.v] || ""}`;
     case "finMano": return "Fin de la mano";
+    case "ruleta": return `🌶️ Ruleta: ${Z.RULETA[ev.v].emoji} ${Z.RULETA[ev.v].nombre}`;
+    case "robin": return `🏹 Robin Hood: ${n(ev.de)} le regala ${ev.pts} a ${n(ev.a)}`;
+    case "vecino": return "🔄 Todos juegan con las cartas del de su izquierda";
+    case "atraco": return `🦹 Le robaste ${ev.c ? Z.nombreCarta(ev.c) : "una carta"} a ${n(ev.v)}`;
+    case "atracado": return `🦹 ${n(ev.de)} te robó ${ev.c ? Z.nombreCarta(ev.c) : "una carta"}`;
+    case "atracoHecho": return "🦹 Atraco hecho: todos robaron una carta";
+    case "piezaRobada": return `🦜 ${n(ev.de)} le da el perico a ${n(ev.a)}`;
+    case "piezaNada": return "🦜 Nadie tuvo que dar el perico";
+    case "bolsillo": return `👖 ${n(ev.s)} enseña ${Z.nombreCarta(ev.c)}`;
+    case "botada": return `🎁 ${n(ev.s)} bota ${Z.nombreCarta(ev.c)}`;
+    case "apuesta": return `🎲 ${n(ev.s)} apuesta por ${n(ev.v)}`;
+    case "bomba": return `🧨 ¡La baza ${ev.n} explotó! ${ev.quienes.map(n).join(" y ")} pierden 1`;
+    case "anular": return `🃏 ${n(ev.s)} usó el comodín y anuló la carta de ${n(ev.d)}`;
+    case "rusa": return `💀 ¡${n(ev.s)} sacó la carta de la ruleta rusa: ${Z.nombreCarta(ev.c)}!`;
+    case "golpePosible": return `👑 ${n(ev.s)} ganó con un 4: ¡puede dar un Golpe de Estado!`;
+    case "golpe": return `👑 Golpe de Estado de ${n(ev.s)}`;
+    case "golpeNo": return `👑 ${n(ev.s)} perdonó: no hay golpe`;
+    case "voto": return `🗳️ ${n(ev.s)} propone repetir ${Z.RULETA[ev.v].nombre}`;
+    case "votoFin": return ev.pasa ? `🗳️ Se repite ${Z.RULETA[ev.v].nombre} (${ev.si} a ${ev.no})` : `🗳️ No se repite la ruleta (${ev.si} a ${ev.no})`;
     default: return "";
   }
 }
@@ -441,7 +461,8 @@ function jugadorHTML(V, s) {
     M.napa?.[s] ? "Ñapa" : "", V.gallo === V.equipos[s] ? "🐓 Gallo" : "",
     V.n === 4 && yo != null && s !== yo && V.equipos[s] === V.equipos[yo] ? "Pareja" : "",
     M.caceria && M.bandos[s] !== M.bandos[V.equipos.indexOf(M.caceria.gallo)] && V.n === 3 ? "Cazador" : "",
-    fuera ? "Fuera" : "",
+    M.duelo?.jugadores.includes(s) ? "⚔️ Duelo" : "",
+    M.duelo?.apostador === s ? "🎲 Apuesta" : fuera ? "Fuera" : "",
   ].filter(Boolean);
   const conectado = st.mesa && !a.bot && st.mesa.online.has(a.persona_id);
   return `<div class="z-jug h-${hueco(V, s)} ${espera ? "turno" : ""} ${fuera ? "fuera" : ""}">
@@ -453,6 +474,19 @@ function jugadorHTML(V, s) {
   </div>`;
 }
 
+// Lo que deja la ruleta a la vista: cartas botadas, la carta de la ruleta rusa, el comodín usado…
+function extrasLocoHTML(V) {
+  const M = V.mano, out = [];
+  if (M.botadas?.length) out.push(`<span class="z-loco-dato">🎁 Botadas: ${M.botadas.map((b) => carta(b.c, { mini: true, piezas: M.piezas })).join("")}</span>`);
+  if (M.rusa) out.push(`<span class="z-loco-dato">💀 La carta de la ruleta rusa era ${carta(M.rusa, { mini: true })}</span>`);
+  if (M.ruleta === "rusa" && !M.rusa) out.push(`<span class="z-loco-dato">💀 Hay una carta secreta que gana a todas…</span>`);
+  if (M.comodin) out.push(`<span class="z-loco-dato">🃏 ${nombre(V, M.comodin.s)} usó el comodín</span>`);
+  if (M.robin) out.push(`<span class="z-loco-dato">🏹 ${nombre(V, M.robin.de)} le regaló ${M.robin.pts} a ${nombre(V, M.robin.a)}</span>`);
+  if (M.duelo) out.push(`<span class="z-loco-dato">⚔️ ${nombre(V, M.duelo.jugadores[0])} contra ${nombre(V, M.duelo.jugadores[1])}${M.duelo.apuesta != null ? ` · ${nombre(V, M.duelo.apostador)} apuesta por ${nombre(V, M.duelo.apuesta)}` : ""}</span>`);
+  if (M.inversa) out.push(`<span class="z-loco-dato">↩️ Se juega al revés</span>`);
+  return out.length ? `<div class="z-loco-datos">${out.join("")}</div>` : "";
+}
+
 function tapeteHTML(V) {
   const M = V.mano;
   // Si la baza nueva aún está vacía, se sigue viendo la anterior (atenuada) para saber qué salió
@@ -460,16 +494,17 @@ function tapeteHTML(V) {
   const previa = ult && !ult.jugadas.length && M.fase !== "ciegasCartas" && M.bazas.length > 1 ? M.bazas[M.bazas.length - 2] : null;
   const b = previa || ult;
   const reglas = M.reglas.map((r) => `<span class="z-regla" data-z="regla" data-v="${r}"><b>${r === 1 ? "As" : r}</b> ${Z.REGLAS[r].nombre}</span>`).join("");
-  const jugadas = (b?.jugadas || []).map((j) => `<div class="z-jugada h-${hueco(V, j.s)} ${j.fuera ? "fuera" : ""} ${previa ? "previa" : ""} ${b.ganador === j.s ? "gana" : ""}">${carta(j.c, { piezas: M.piezas, clase: j.tapada ? "tapada" : "" })}</div>`).join("");
+  const jugadas = (b?.jugadas || []).map((j) => `<div class="z-jugada h-${hueco(V, j.s)} ${j.fuera ? "fuera" : ""} ${previa ? "previa" : ""} ${b.ganador === j.s ? "gana" : ""}">${carta(j.c, { piezas: M.piezas, clase: j.tapada ? "tapada" : j.anulada ? "anulada" : "" })}</div>`).join("");
   const ciegas = M.fase === "ciegasCartas" ? M.pend.filter((p) => p.listo).map((p) => `<div class="z-jugada h-${hueco(V, p.s)}">${carta(null)}</div>`).join("") : "";
-  const historial = M.bazas.filter((x) => x.ganador !== undefined).map((x, i) => `<span class="z-baza-res ${x.ganador == null ? "parda" : V.yo && M.bandos[x.ganador] === M.bandos[V.yo.asiento] ? "mia" : ""}">${i + 1}·${x.ganador == null ? "Parda" : nombre(V, x.ganador)}</span>`).join("");
+  const historial = M.bazas.filter((x) => x.ganador !== undefined).map((x, i) => `<span class="z-baza-res ${x.ganador == null ? "parda" : V.yo && M.bandos[x.ganador] === M.bandos[V.yo.asiento] ? "mia" : ""}">${i + 1}·${x.bomba ? "🧨 Explotó" : x.ganador == null ? "Parda" : nombre(V, x.ganador)}</span>`).join("");
   const valor = M.truco.valor === "partido" ? "¡Vale partido!" : `Vale ${M.truco.valor}${M.truco.nivel ? ` · ${Z.GRITOS[M.truco.nivel]}` : ""}`;
   return `<div class="z-tapete">
     <div class="z-vira" data-z="vira">
       <div class="z-vira-cartas">${carta(M.vira, { mini: true })}${M.virasExtra.map((c) => carta(c, { mini: true })).join("")}</div>
       <div class="z-vira-txt"><span class="eyebrow">Vira</span><span class="z-piezas">Perico ${Z.nombreCarta(M.piezas.perico).replace(" de ", " ")} · Perica ${Z.nombreCarta(M.piezas.perica).replace(" de ", " ")}</span></div>
     </div>
-    <div class="z-reglas">${reglas}${M.caceria ? `<span class="z-regla caza">🎯 Cacería</span>` : ""}${M.mult > 1 ? `<span class="z-regla x2">×2</span>` : ""}</div>
+    <div class="z-reglas">${M.ruleta ? `<span class="z-regla loco" data-z="ruleta">${Z.RULETA[M.ruleta].emoji} ${Z.RULETA[M.ruleta].nombre}</span>` : ""}${reglas}${M.caceria ? `<span class="z-regla caza">🎯 Cacería</span>` : ""}${M.mult > 1 ? `<span class="z-regla x2">×2</span>` : ""}</div>
+    ${extrasLocoHTML(V)}
     <div class="z-valor">${valor}</div>
     <div class="z-centro-jugadas n${V.n}">${jugadas}${ciegas}</div>
     <div class="z-bazas">${historial}</div>
@@ -484,7 +519,7 @@ function botonesAccion(V) {
   const out = [];
   let aviso = "";
 
-  if (V.fase === "finMano" || V.fase === "fin") return "";
+  if (V.fase === "finMano" || V.fase === "fin" || V.fase === "golpe") return "";
   if (!yo) return `<div class="z-aviso">Estás mirando la partida.</div>`;
 
   const fase = M.fase;
@@ -492,6 +527,10 @@ function botonesAccion(V) {
   if (simul) {
     if (has(simul[0])) return `<div class="z-aviso fuerte">${simul[1]}</div><div class="z-acc">${st.sel ? `<button class="btn" data-z="simul" data-t="${simul[0]}">${simul[2]} ${nombreSel(st.sel)}</button>` : `<span class="sub">Toca una carta</span>`}</div>`;
     return `<div class="z-aviso">${yo.eleccion ? "Listo. " : ""}Esperando a ${M.pend.filter((p) => !p.listo).map((p) => nombre(V, p.s)).join(", ")}…</div>`;
+  }
+  if (fase === "apuesta") {
+    if (A.some((a) => a.t === "apostar")) return `<div class="z-aviso fuerte">⚔️ Duelo: no juegas esta mano. ¿Quién gana? Si aciertas, +1</div><div class="z-acc">${A.filter((a) => a.t === "apostar").map((a) => `<button class="btn" data-z="a" data-t="apostar" data-v="${a.v}">${nombre(V, a.v)}</button>`).join("")}</div>`;
+    return `<div class="z-aviso">⚔️ Duelo: ${nombre(V, M.duelo.apostador)} está apostando…</div>`;
   }
   if (fase === "caceria") {
     if (has("caceria")) {
@@ -542,6 +581,9 @@ function botonesAccion(V) {
     if (has("envido")) cantos.push(`<button class="btn linea" data-z="a" data-t="envido">Envido${yo.envido != null ? ` <small>(${yo.envido})</small>` : ""}</button>`);
     if (has("flor")) cantos.push(`<button class="btn linea ${yo.flor != null ? "brilla" : ""}" data-z="flor">Flor${yo.flor != null ? ` <small>(${yo.flor})</small>` : ""}</button>`);
     if (has("gritar")) cantos.push(`<button class="btn acento" data-z="a" data-t="gritar">¡${Z.GRITOS[M.truco.nivel + 1]}!</button>`);
+    for (const a of A.filter((x) => x.t === "anular")) cantos.push(`<button class="btn linea brilla" data-z="a" data-t="anular" data-v="${a.v}">🃏 Anular la carta de ${nombre(V, a.v)}</button>`);
+    const obligado = M.ruleta === "truco" && has("gritar") && !A.some((x) => x.t === "jugar" || x.t === "listo");
+    if (obligado) return `<div class="z-aviso fuerte">📢 Truco obligatorio: tienes que gritar antes de tirar</div><div class="z-acc">${cantos.join("")}</div>`;
     if (fase === "ciegasCantos") {
       return `<div class="z-aviso fuerte">🙈 Mano a ciegas: canta o grita si quieres; luego todos tiran sin ver sus cartas</div><div class="z-acc">${cantos.join("")}<button class="btn" data-z="a" data-t="listo">Listo</button></div>`;
     }
@@ -570,7 +612,8 @@ function miManoHTML(V) {
 
 function finManoHTML(V) {
   const M = V.mano, R = M.resultado;
-  if (!R || (V.fase !== "finMano" && V.fase !== "fin")) return "";
+  if (!R || !["finMano", "fin", "golpe"].includes(V.fase)) return "";
+  const A = V.yo?.acciones || [];
   const yo = V.yo?.asiento;
   const items = R.items.filter((i) => i.pts || i.tipo === "partido" || i.tipo === "mentira");
   const mostrar = Object.entries(R.mostrar || {});
@@ -581,13 +624,54 @@ function finManoHTML(V) {
   const creador = !local && st.mesa?.sala?.creador === miPersona()?.id;
   return `<div class="z-fin ${ganoPartida ? "partida" : ""}"><div class="z-fin-caja">
     ${ganoPartida ? `<div class="z-fin-trofeo">${yoGane ? "🏆" : "🃏"}</div><div class="h2">${yoGane ? "¡Ganaste!" : `Gana ${ganadores.map((s) => nom1(V, s)).join(" y ")}`}</div>` : `<div class="eyebrow">Fin de la mano ${V.numMano}</div>`}
-    <div class="z-fin-items">${items.length ? items.map((i) => `<div class="z-fin-it ${i.sinContar ? "tachado" : ""} ${V.yo && V.equipos[i.s] === V.equipos[yo] ? "mio" : ""}"><span>${i.tipo === "mentira" ? "🤥" : i.tipo === "partido" ? "🏁" : "+" + i.pts}</span><span><b>${nombre(V, i.s)}</b> · ${esc(i.texto)}</span></div>`).join("") : `<div class="sub">Nadie sumó en esta mano.</div>`}</div>
+    <div class="z-fin-items">${items.length ? items.map((i) => `<div class="z-fin-it ${i.sinContar ? "tachado" : ""} ${V.yo && V.equipos[i.s] === V.equipos[yo] ? "mio" : ""}"><span>${i.tipo === "mentira" ? "🤥" : i.tipo === "partido" ? "🏁" : i.pts < 0 ? "−" + -i.pts : "+" + i.pts}</span><span><b>${nombre(V, i.s)}</b> · ${esc(i.texto)}</span></div>`).join("") : `<div class="sub">Nadie sumó en esta mano.</div>`}</div>
     ${mostrar.length ? `<div class="z-fin-muestra">${mostrar.map(([s, cs]) => `<div><span class="sub">${+s === yo ? "Enseñas" : `${nombre(V, +s)} enseña`}</span><div class="z-fila-cartas">${cs.map((c) => carta(c, { mini: true, piezas: M.piezas })).join("")}</div></div>`).join("")}</div>` : ""}
     ${marcadorHTML(V)}
     ${ganoPartida
       ? `<div class="z-acc">${local ? `<button class="btn" data-z="practica">Otra partida</button>` : creador ? `<button class="btn" data-z="otra">Otra partida</button><button class="btn sec" data-z="otra" data-v="1">Otra con revancha</button>` : `<span class="sub">Quien abrió la mesa puede empezar otra.</span>`}<button class="btn linea" data-z="lobby">Volver</button>${creador ? `<button class="btn peligro" data-z="cerrar-mesa">Cerrar la mesa</button>` : ""}</div>`
-      : `<div class="z-acc"><button class="btn" data-z="a" data-t="seguir">Siguiente mano</button></div><div class="sub z-centro" id="z-cuenta"></div>`}
+      : decisionesFinHTML(V, A, R)}
   </div></div>`;
+}
+
+// Al terminar una mano en modo Loco: Golpe de Estado y Votación picante
+function decisionesFinHTML(V, A, R) {
+  const out = [];
+  if (R.golpe) out.push(`<div class="z-aviso fuerte">👑 ¡Golpe de Estado! ${nombre(V, R.golpe.s)} cambió su marcador con ${V.n === 4 ? `la pareja ${R.golpe.con ? "B" : "A"}` : nombre(V, R.golpe.con)}</div>`);
+  if (R.voto) out.push(`<div class="z-aviso">🗳️ Votación: ${R.voto.si} sí, ${R.voto.no} no. ${R.voto.pasa ? `Se repite ${Z.RULETA[R.voto.ruleta].nombre}` : "No se repite la ruleta"}</div>`);
+  if (V.fase === "golpe") {
+    if (A.some((a) => a.t === "golpe")) {
+      out.push(`<div class="z-aviso fuerte">👑 Ganaste con un 4: ¡Golpe de Estado! Cambia tu marcador con…</div><div class="z-acc">${A.filter((a) => a.t === "golpe" && a.v >= 0).map((a) => `<button class="btn" data-z="a" data-t="golpe" data-v="${a.v}">${V.n === 4 ? `Pareja ${a.v ? "B" : "A"}` : nombre(V, a.v)} (${V.marcador[a.v]})</button>`).join("")}<button class="btn sec" data-z="a" data-t="golpe" data-v="-1">No, gracias</button></div>`);
+    } else out.push(`<div class="z-aviso">👑 ${nombre(V, V.golpe?.s)} puede dar un Golpe de Estado…</div>`);
+    return out.join("");
+  }
+  if (V.voto) {
+    const r = Z.RULETA[V.voto.ruleta];
+    out.push(`<div class="z-aviso fuerte">🗳️ ${nombre(V, V.voto.de)} propone repetir ${r.emoji} ${r.nombre}. ¿Votas?</div>`);
+    if (A.some((a) => a.t === "votar")) out.push(`<div class="z-acc"><button class="btn" data-z="a" data-t="votar" data-v="1">Sí, otra vez</button><button class="btn sec" data-z="a" data-t="votar" data-v="0">No</button></div>`);
+    else out.push(`<div class="sub z-centro">Esperando los votos…</div>`);
+    return out.join("");
+  }
+  const acc = [];
+  if (A.some((a) => a.t === "seguir")) acc.push(`<button class="btn" data-z="a" data-t="seguir">Siguiente mano</button>`);
+  if (A.some((a) => a.t === "proponer_voto")) acc.push(`<button class="btn linea" data-z="a" data-t="proponer_voto">🗳️ Votar repetir ${Z.RULETA[V.mano.ruleta].emoji} ${Z.RULETA[V.mano.ruleta].nombre}</button>`);
+  out.push(`<div class="z-acc">${acc.join("")}</div><div class="sub z-centro" id="z-cuenta"></div>`);
+  return out.join("");
+}
+
+// La ruleta: un cartel grande al empezar cada mano del modo Loco
+function cartelRuleta(V) {
+  const M = V.mano;
+  if (!M?.ruleta || V.fase !== "mano") return "";
+  const clave = (V.sala || "local") + ":" + V.numMano;
+  if (st.ruletaVista === clave) return "";
+  if (!st.ruletaDesde || st.ruletaClave !== clave) { st.ruletaClave = clave; st.ruletaDesde = Date.now(); setTimeout(() => { st.ruletaVista = clave; pintar(); }, 3600); }
+  const r = Z.RULETA[M.ruleta];
+  const nombres = Object.values(Z.RULETA).map((x) => `<span>${x.emoji} ${x.nombre}</span>`).join("");
+  return `<div class="z-ruleta" data-z="ruleta-ok"><div class="z-ruleta-caja">
+    <div class="eyebrow">🌶️ Ruleta loca · mano ${V.numMano}</div>
+    <div class="z-ruleta-rodillo"><div class="z-ruleta-tira">${nombres}${nombres}</div></div>
+    <div class="z-ruleta-final"><div class="z-ruleta-emoji">${r.emoji}</div><div class="h2">${r.nombre}</div><p>${r.corto}</p></div>
+    <span class="sub">Toca para seguir</span></div></div>`;
 }
 
 function vMesa(V) {
@@ -616,12 +700,13 @@ function vMesa(V) {
         ${espectador ? "" : `<button class="chip" data-z="log">📜</button>`}</div>` : ""}
     </div>
     ${finManoHTML(V)}
+    ${cartelRuleta(V)}
   </div>`;
 }
 
 function programarSeguir(V) {
   clearTimeout(st.autoSeguir);
-  if (V.fase !== "finMano" || !V.yo) return;
+  if (V.fase !== "finMano" || !V.yo || V.voto) return;
   // Pasa sola a la siguiente mano: en línea solo lo envía la primera persona sentada, para no chocar
   const humanos = (V.asientos || []).map((a, s) => (a && !a.bot ? s : -1)).filter((s) => s >= 0);
   const yoEnvio = V.local || humanos[0] === V.yo.asiento;
@@ -629,6 +714,9 @@ function programarSeguir(V) {
   const tic = () => {
     const el = document.getElementById("z-cuenta");
     if (el) el.textContent = yoEnvio ? `La siguiente mano empieza en ${t} s` : "";
+    // Si hay votación o golpe en marcha, se espera a que terminen
+    const puede = vistaActual()?.yo?.acciones?.some((a) => a.t === "seguir");
+    if (!puede) { t = 12; st.autoSeguir = setTimeout(tic, 1000); return; }
     if (t-- <= 0) { if (yoEnvio) jugar({ t: "seguir" }); return; }
     st.autoSeguir = setTimeout(tic, 1000);
   };
@@ -666,6 +754,16 @@ const REGLAS_LARGAS = {
   12: "La mano arranca valiendo truco (3). El primer grito es retruco.",
 };
 
+function hojaRuleta() {
+  const V = vistaActual();
+  const actual = V?.mano?.ruleta;
+  B().abrirHoja(`${B().cabHoja("Ruleta loca", "🌶️ Modo Loco · a 48")}
+    <p class="sub">Cada mano se voltean dos viras y gira la ruleta: sale una de estas reglas solo para esa mano.</p>
+    ${Object.entries(Z.RULETA).map(([k, r]) => `<div class="z-regla-fila ${k === actual ? "actual" : ""}"><span class="z-regla-num loco">${r.emoji}</span><div><b>${r.nombre}${k === actual ? " · ahora" : ""}</b><div class="sub">${r.corto}</div></div></div>`).join("")}
+    <div class="eyebrow" style="margin:18px 0 8px">Extras</div>
+    ${Object.values(Z.EXTRAS_LOCO).map((r) => `<div class="z-regla-fila"><span class="z-regla-num loco">${r.emoji}</span><div><b>${r.nombre}</b><div class="sub">${r.corto}</div></div></div>`).join("")}`);
+}
+
 function hojaMenu() {
   const V = vistaActual();
   const local = !!st.local, m = st.mesa;
@@ -675,6 +773,7 @@ function hojaMenu() {
   B().abrirHoja(`${B().cabHoja(local ? "Práctica" : `Mesa ${esc(m?.codigo || "")}`, "Zaperoco")}
     <div class="z-menu">
       <button class="btn linea full" data-z="reglas">📖 Reglas</button>
+      ${V?.loco ? `<button class="btn linea full" data-z="ruleta">🌶️ Ruleta loca</button>` : ""}
       ${V?.mano ? `<button class="btn linea full" data-z="vira">🃏 Reglas de esta vira</button><button class="btn linea full" data-z="log">📜 Lo que pasó en esta mano</button>` : ""}
       ${!local && m ? `<button class="btn linea full" data-z="compartir" data-v="${esc(location.origin + location.pathname + "#cartas/" + m.codigo)}">🔗 Compartir la mesa</button>` : ""}
       ${mioBot ? `<button class="btn full" data-z="volver">Volver a mi asiento</button>` : ""}
@@ -715,7 +814,8 @@ function hojaNueva() {
     <div class="eyebrow" style="margin:6px 0 8px">Jugadores</div>
     <div class="seg z-seg" id="z-pn">${[2, 3, 4].map((n) => `<button type="button" class="${n === 3 ? "on" : ""}" data-zp="${n}">${n}${n === 4 ? " (parejas)" : ""}</button>`).join("")}</div>
     <div class="eyebrow" style="margin:16px 0 8px">Partida</div>
-    <div class="seg z-seg" id="z-pr"><button type="button" class="on" data-zr="0">Normal a 24</button><button type="button" data-zr="1">Rápida a 15</button></div>
+    <div class="seg z-seg" id="z-pr"><button type="button" class="on" data-zr="0">Normal a 24</button><button type="button" data-zr="1">Rápida a 15</button><button type="button" data-zr="loco">Loco 🌶️ a 48</button></div>
+    <p class="sub z-loco-txt">🌶️ Loco: dos viras en cada mano y una ruleta de caos que cambia las reglas cada mano.</p>
     <p class="sub" style="margin-top:14px">Te damos un código de 4 letras para compartir. Los asientos libres se pueden llenar con bots.</p>
     <div class="pie-hoja"><button class="btn full" data-z="crear">Abrir mesa</button></div>`);
 }
@@ -728,7 +828,8 @@ function hojaCodigo() {
 }
 
 const vistaActual = () => (st.local ? vistaLocal() : st.mesa?.vista);
-const opcionHoja = () => ({ n: +($("#z-pn .on")?.dataset.zp || 3), rapida: $("#z-pr .on")?.dataset.zr === "1" });
+const opcionHoja = () => ({ n: +($("#z-pn .on")?.dataset.zp || 3), rapida: $("#z-pr .on")?.dataset.zr === "1", loco: $("#z-pr .on")?.dataset.zr === "loco" });
+const tipoPartida = (o) => (o?.loco ? "Loco 🌶️ a 48" : o?.rapida ? "rápida a 15" : "a 24");
 
 // ---------- Eventos ----------
 document.addEventListener("click", async (ev) => {
@@ -747,7 +848,7 @@ document.addEventListener("click", async (ev) => {
     case "reglas": return hojaReglas();
     case "vira": case "regla": return V?.mano && hojaReglas(z === "regla" ? [+v] : V.mano.reglas);
     case "practica": B().cerrarHoja(); salirLocal(); if (location.hash !== "#cartas/practica") location.hash = "#cartas/practica"; else { pintar(); hojaPractica(); } return;
-    case "empezar-practica": { const o = opcionHoja(); return empezarPractica(o.n, o.rapida); }
+    case "empezar-practica": { const o = opcionHoja(); return empezarPractica(o.n, o.rapida, o.loco); }
     case "dejar-practica": B().cerrarHoja(); salirLocal(); location.hash = "#cartas"; return;
     case "crear": {
       const o = opcionHoja();
@@ -785,6 +886,8 @@ document.addEventListener("click", async (ev) => {
       return;
     }
     case "menu": return hojaMenu();
+    case "ruleta-ok": { const V2 = vistaActual(); st.ruletaVista = (V2?.sala || "local") + ":" + V2?.numMano; return pintar(); }
+    case "ruleta": return hojaRuleta();
     case "log": return hojaLog();
     case "reaccion": return hojaReacciones();
     case "reaccion-ok": B().cerrarHoja(); return jugar({ t: "reaccion", v });
@@ -810,7 +913,8 @@ document.addEventListener("click", async (ev) => {
       const t = el.dataset.t;
       const a = { t };
       if (t === "caceria") a.v = v === "1";
-      if (t === "declarar") a.v = +v;
+      if (t === "declarar" || t === "apostar" || t === "anular" || t === "golpe") a.v = +v;
+      if (t === "votar") a.v = v === "1";
       return jugar(a);
     }
   }

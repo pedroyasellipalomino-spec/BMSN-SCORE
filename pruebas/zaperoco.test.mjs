@@ -211,3 +211,128 @@ test("ya no hay señas", () => {
   const E = Z.nuevaPartida({ n: 4, semilla: 11 });
   for (let s = 0; s < 4; s++) assert.ok(!Z.accionesPosibles(E, s).some((a) => a.t === "sena" || a.t === "acusar"));
 });
+
+// ---------- Modo Loco 🌶️ ----------
+const jugarHastaFin = (E, azar, max = 40000) => {
+  for (let paso = 0; paso < max && E.fase !== "fin"; paso++) {
+    const quienes = Z.esperandoA(E);
+    if (!quienes.length) { E = juega(E, 0, { t: "seguir" }); continue; }
+    const s = quienes[Math.floor(azar() * quienes.length)];
+    E = juega(E, s, Z.bot(E, s, azar));
+  }
+  return E;
+};
+
+for (const n of [2, 3, 4]) {
+  test(`modo loco: partidas completas a 48 entre bots (${n} jugadores)`, () => {
+    const vistas = new Set();
+    for (let semilla = 1; semilla <= 60; semilla++) {
+      let r = semilla * 7 + n;
+      const azar = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+      let E = Z.nuevaPartida({ n, semilla, loco: true });
+      assert.equal(E.meta, 48);
+      for (let paso = 0; paso < 40000 && E.fase !== "fin"; paso++) {
+        if (E.mano.ruleta) vistas.add(E.mano.ruleta);
+        assert.ok(E.mano.reglas.length >= 2, "en modo loco siempre hay dos viras");
+        const quienes = Z.esperandoA(E);
+        if (!quienes.length) {
+          // A veces se propone la votación picante
+          if (azar() < 0.3 && Z.accionesPosibles(E, 0).some((a) => a.t === "proponer_voto")) E = juega(E, 0, { t: "proponer_voto" });
+          else E = juega(E, 0, { t: "seguir" });
+          continue;
+        }
+        const s = quienes[Math.floor(azar() * quienes.length)];
+        E = juega(E, s, Z.bot(E, s, azar));
+        JSON.stringify(Z.vista(E, s));
+        assert.ok(E.marcador.every((x) => x >= 0), "el marcador nunca baja de 0");
+      }
+      assert.equal(E.fase, "fin", `la partida loca ${semilla} no terminó`);
+    }
+    const esperadas = Object.keys(Z.RULETA).filter((k) => k !== "duelo" || n === 3);
+    for (const k of esperadas) assert.ok(vistas.has(k), `no salió la ruleta ${k}`);
+  });
+}
+
+const manoLoca = (n, ruleta, extra = () => true) => {
+  for (let s = 1; s < 30000; s++) {
+    const E = Z.nuevaPartida({ n, semilla: s, loco: true });
+    if (E.mano.ruleta === ruleta && !E.mano.reglas.includes(4) && E.mano.fase === "juego" && extra(E)) return E;
+  }
+  throw new Error("sin semilla para " + ruleta);
+};
+
+test("loco: todo o nada arranca en vale nueve", () => {
+  const E = manoLoca(3, "todo");
+  assert.equal(E.mano.truco.nivel, 3);
+});
+
+test("loco: truco obligatorio no deja tirar sin gritar", () => {
+  const E = manoLoca(3, "truco", (E) => !E.mano.reglas.includes(12));
+  const A = Z.accionesPosibles(E, E.mano.turno).map((a) => a.t);
+  assert.ok(A.includes("gritar"));
+  assert.ok(!A.includes("jugar"));
+});
+
+test("loco: ronda a la inversa, es mano el que reparte", () => {
+  const E = manoLoca(3, "inversa");
+  assert.equal(E.mano.mano, E.rep);
+});
+
+test("loco: ruleta rusa, la carta secreta no se ve hasta que sale", () => {
+  const E = manoLoca(3, "rusa");
+  assert.ok(E.mano.rusa);
+  assert.equal(Z.vista(E, 0).mano.rusa, null);
+  assert.equal(Z.fuerza(E.mano, E.mano.rusa), 50);
+});
+
+test("loco: comodín del caos, solo lo sabe quien lo tiene", () => {
+  const E = manoLoca(3, "comodin");
+  const dueno = E.mano.comodin.s;
+  for (let s = 0; s < 3; s++) assert.equal(Z.vista(E, s).yo.comodin, s === dueno);
+});
+
+test("loco: duelo, el tercero no juega y apuesta", () => {
+  let E = null;
+  for (let s = 1; s < 30000 && !E; s++) {
+    let x = Z.nuevaPartida({ n: 3, semilla: s, loco: true });
+    x.marcador = [10, 4, 7];
+    x.fase = "finMano";
+    // fuerza una mano nueva con marcador distinto de cero
+    for (let k = 0; k < 30 && !E; k++) { x = juega(x, 0, { t: "seguir" }); if (x.mano.ruleta === "duelo") E = x; else { x.fase = "finMano"; x.marcador = [10, 4, 7]; } }
+  }
+  assert.ok(E, "no salió el duelo");
+  assert.deepEqual([...E.mano.duelo.jugadores].sort(), [0, 2]);
+  assert.equal(E.mano.duelo.apostador, 1);
+  assert.equal(E.mano.activos[1], false);
+});
+
+test("loco: la bomba explota con dos cartas del mismo número", () => {
+  const mazo = ["4o", "4c", "5e", "6b", "7c", "2o", "3e", "1c", ...Z.MAZO.filter((c) => !["4o", "4c", "5e", "6b", "7c", "2o", "3e", "1c"].includes(c))];
+  for (let s = 1; s < 30000; s++) {
+    let E = Z.nuevaPartida({ n: 2, semilla: s, loco: true, reparte: 1, mazos: [[...mazo]] });
+    if (E.mano.ruleta !== "bomba" || E.mano.fase !== "juego") continue;
+    const a = E.mano.mano, b = 1 - a;
+    if (!E.mano.manos[a].includes("4o") || !E.mano.manos[b].includes("4c")) continue;
+    E = juega(E, a, { t: "jugar", c: "4o" });
+    E = juega(E, b, { t: "jugar", c: "4c" });
+    assert.equal(E.mano.bazas[0].bomba, true);
+    assert.equal(E.mano.bazas[0].ganador, null);
+    assert.deepEqual([...E.mano.bombas].sort(), [0, 1]);
+    return;
+  }
+  throw new Error("no se pudo armar la bomba");
+});
+
+test("loco: votación picante, una sola vez y repite la ruleta", () => {
+  let E = Z.nuevaPartida({ n: 3, semilla: 21, loco: true });
+  let r = 5; const azar = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  while (E.fase !== "finMano") { const s = Z.esperandoA(E)[0]; if (s == null) break; E = juega(E, s, Z.bot(E, s, azar)); if (E.fase === "golpe") E = juega(E, E.golpe.s, { t: "golpe", v: -1 }); }
+  const anterior = E.mano.ruleta;
+  E = juega(E, 0, { t: "proponer_voto" });
+  E = juega(E, 1, { t: "votar", v: true });
+  E = juega(E, 2, { t: "votar", v: false });
+  assert.equal(E.mano.resultado.voto.pasa, true);
+  assert.ok(!Z.accionesPosibles(E, 0).some((a) => a.t === "proponer_voto"));
+  E = juega(E, 0, { t: "seguir" });
+  assert.equal(E.mano.ruleta, anterior);
+});

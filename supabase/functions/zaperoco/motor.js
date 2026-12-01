@@ -23,6 +23,30 @@ export const REGLAS = {
   12: { nombre: "Mano del Rey", corto: "La mano arranca valiendo truco" },
 };
 export const GRITOS = ["", "Truco", "Retruco", "Vale nueve", "Vale partido"];
+
+/** Modo Loco 🌶️: cada mano gira la ruleta y sale una de estas reglas. */
+export const RULETA = {
+  atraco: { nombre: "El Atraco", emoji: "🦹", corto: "Antes de jugar, cada uno le roba sin verla una carta al de su derecha." },
+  bolsillo: { nombre: "Bolsillo roto", emoji: "👖", corto: "Cada uno enseña su peor carta a toda la mesa." },
+  vecino: { nombre: "Mano del vecino", emoji: "🔄", corto: "Todos juegan con las cartas del de su izquierda." },
+  pieza: { nombre: "Pieza robada", emoji: "🦜", corto: "Quien tenga el perico se lo da al último del marcador (y recibe una carta suya)." },
+  todo: { nombre: "Todo o nada", emoji: "💣", corto: "La mano arranca en vale nueve y quien la pierde baja 3 puntos." },
+  truco: { nombre: "Truco obligatorio", emoji: "📢", corto: "El primero en jugar tiene que gritar truco sí o sí." },
+  reves: { nombre: "Puntos al revés", emoji: "🙃", corto: "Quien pierde la mano suma lo que vale y quien gana no suma nada. No hay vale partido." },
+  envido27: { nombre: "Envido loco", emoji: "🎯", corto: "En el envido gana el que diga los puntos más cercanos a 27." },
+  rusa: { nombre: "Ruleta rusa", emoji: "💀", corto: "Una carta secreta de la baraja es la más fuerte de todas. Nadie sabe cuál hasta que sale." },
+  inversa: { nombre: "Ronda a la inversa", emoji: "↩️", corto: "Se juega en sentido contrario y es mano el que reparte." },
+  bomba: { nombre: "La Bomba", emoji: "🧨", corto: "Si en una baza salen dos cartas del mismo número, explota: nadie la gana y esos dos pierden 1 punto." },
+  comodin: { nombre: "Comodín del Caos", emoji: "🃏", corto: "Alguien recibe en secreto un poder para anular una vez la carta de otro." },
+  robin: { nombre: "Robin Hood", emoji: "🏹", corto: "El primero del marcador le regala 2 puntos al último." },
+  duelo: { nombre: "Duelo", emoji: "⚔️", corto: "Los dos primeros del marcador juegan solos esta mano. El otro apuesta quién gana (+1 si acierta)." },
+  napaTodos: { nombre: "Ñapa para todos", emoji: "🎁", corto: "Todos reciben 4 cartas y botan una, que queda boca arriba en la mesa." },
+};
+/** Extras del modo Loco */
+export const EXTRAS_LOCO = {
+  golpe: { nombre: "Golpe de Estado", emoji: "👑", corto: "Quien gane una mano habiendo ganado una baza con un 4 puede cambiar su marcador por el de otro." },
+  voto: { nombre: "Votación picante", emoji: "🗳️", corto: "Una vez por partida, la mesa puede votar repetir la última ruleta en la mano siguiente." },
+};
 export const REACCIONES = { bien: "👏 ¡Bien jugado!", rapido: "⏩ ¡Dale, juega!", risa: "😂", fuego: "🔥", llorar: "😭", ojo: "👀 Te tengo vigilado", farol: "🃏 Eso es farol", suerte: "🍀 Qué suerte" };
 
 const num = (c) => parseInt(c, 10);
@@ -55,6 +79,7 @@ function fuerzaBase(c) {
 }
 /** Fuerza de una carta en esta mano (más alto gana). */
 export function fuerza(m, c) {
+  if (m.rusa && c === m.rusa) return 50; // Ruleta rusa: la carta secreta gana a todas
   const f = c === m.piezas.perico ? 16 : c === m.piezas.perica ? 15 : fuerzaBase(c);
   return m.reglas.includes(6) ? -f : f;
 }
@@ -90,12 +115,13 @@ export function puntosFlor(cartas, pz) {
 export function nuevaPartida(op) {
   const n = op.n;
   if (![2, 3, 4].includes(n)) throw new Error("Zaperoco se juega de 2, 3 o 4");
-  const rapida = !!op.rapida;
+  const loco = !!op.loco, rapida = !loco && !!op.rapida;
   const E = {
-    v: 1, n, rapida,
-    meta: op.meta || (rapida ? 15 : 24),
-    umbralCaceria: rapida ? 10 : 16,
-    distNapa: rapida ? 6 : 10,
+    v: 1, n, rapida, loco,
+    meta: op.meta || (loco ? 48 : rapida ? 15 : 24),
+    umbralCaceria: loco ? 32 : rapida ? 10 : 16,
+    distNapa: loco ? 15 : rapida ? 6 : 10,
+    votoUsado: false, voto: null, golpe: null, repetirRuleta: null,
     equipos: Array.from({ length: n }, (_, s) => (n === 4 ? s % 2 : s)),
     marcador: Array(n === 4 ? 2 : n).fill(0),
     semilla: (op.semilla ?? Math.floor(Math.random() * 2 ** 31)) | 0,
@@ -108,10 +134,12 @@ export function nuevaPartida(op) {
   return E;
 }
 
-const sig = (E, s) => (s + 1) % E.n;
+// Ronda a la inversa (modo Loco): el orden de juego va al revés
+const dir = (E) => (E.mano?.inversa ? -1 : 1);
+const sig = (E, s) => (s + dir(E) + E.n) % E.n;
 function ordenDesde(E, desde, filtro = () => true) {
-  const r = [];
-  for (let i = 0; i < E.n; i++) { const s = (desde + i) % E.n; if (filtro(s)) r.push(s); }
+  const r = [], d = dir(E);
+  for (let i = 0; i < E.n; i++) { const s = (((desde + d * i) % E.n) + E.n) % E.n; if (filtro(s)) r.push(s); }
   return r;
 }
 const ladoEnvido = (E, s) => E.equipos[s];
@@ -123,21 +151,33 @@ function gallo(E) {
 }
 function logar(E, ev) { E.mano.log.push({ i: E.mano.log.length, ...ev }); }
 
+function elegirRuleta(E, reglas) {
+  if (E.repetirRuleta) { const r = E.repetirRuleta; E.repetirRuleta = null; return r; }
+  const prev = E.mano?.ruleta;
+  const max = Math.max(...E.marcador), min = Math.min(...E.marcador);
+  const ok = Object.keys(RULETA).filter((k) => {
+    if (k === prev) return false;
+    if (k === "duelo") return E.n === 3 && max > 0;
+    if (k === "robin") return max > min;
+    if (k === "comodin") return !reglas.includes(4);
+    if (k === "truco") return !reglas.includes(12);
+    return true;
+  });
+  return ok[Math.floor(azar(E) * ok.length)];
+}
+const primeroDe = (E, eq, desde) => ordenDesde(E, desde, (s) => E.equipos[s] === eq)[0];
+
 function empezarMano(E, primera = false) {
   const n = E.n;
-  if (!primera) E.rep = sig(E, E.rep);
+  if (!primera) E.rep = (E.rep + 1) % n;
   E.numMano++;
-  E.fase = "mano";
-  const mano = sig(E, E.rep);
+  E.fase = "mano"; E.golpe = null; E.voto = null;
+  const anterior = E.mano;
+  E.mano = null;
   let mazo = E.mazosForzados?.length ? E.mazosForzados.shift() : barajar(E, MAZO); // forzados: solo en pruebas
   const saca = () => mazo.shift();
   const manos = Array.from({ length: n }, () => []);
-  for (let r = 0; r < 3; r++) for (const s of ordenDesde(E, mano)) manos[s].push(saca());
-
-  // La Ñapa: 10 puntos (6 en rápida) o más por detrás del primero. Revancha: el último de la anterior.
-  const max = Math.max(...E.marcador);
-  const napa = Array.from({ length: n }, (_, s) => max - E.marcador[E.equipos[s]] >= E.distNapa || (E.numMano === 1 && E.napaInicial.includes(E.equipos[s])));
-  for (const s of ordenDesde(E, mano)) if (napa[s]) manos[s].push(saca());
+  for (let r = 0; r < 3; r++) for (const s of ordenDesde(E, (E.rep + 1) % n)) manos[s].push(saca());
 
   const vira = saca();
   const virasExtra = [];
@@ -149,8 +189,36 @@ function empezarMano(E, primera = false) {
       virasExtra.push(c);
     }
     reglas = virasExtra.map(num).sort((a, b) => a - b);
+  } else if (E.loco) {
+    // Modo Loco: siempre dos viras
+    while (!virasExtra.length) { const c = saca(); if (num(c) !== 10 && num(c) !== num(vira)) virasExtra.push(c); }
+    reglas = [num(vira), num(virasExtra[0])].sort((a, b) => a - b);
   }
   if (E.sinReglas) reglas = [];
+
+  // La ruleta del modo Loco
+  E.mano = { ruleta: anterior?.ruleta }; // para no repetir la anterior
+  const ruleta = E.loco && !E.sinReglas ? elegirRuleta(E, reglas) : null;
+  const inversa = ruleta === "inversa";
+  E.mano = { inversa };
+  const mano = inversa ? E.rep : sig(E, E.rep);
+  const log = [];
+
+  // Robin Hood: el primero le regala 2 al último, antes de todo
+  let robin = null;
+  if (ruleta === "robin") {
+    const max = Math.max(...E.marcador), min = Math.min(...E.marcador);
+    const de = E.marcador.indexOf(max), a = E.marcador.indexOf(min);
+    const pts = Math.min(2, E.marcador[de]);
+    E.marcador[de] -= pts; E.marcador[a] += pts;
+    robin = { de: primeroDe(E, de, mano), a: primeroDe(E, a, mano), pts };
+  }
+
+  // La Ñapa: 10 puntos (6 en rápida, 15 en Loco) o más por detrás del primero. Revancha: el último de la anterior.
+  const max = Math.max(...E.marcador);
+  const napa = Array.from({ length: n }, (_, s) => ruleta === "napaTodos" || max - E.marcador[E.equipos[s]] >= E.distNapa || (E.numMano === 1 && E.napaInicial.includes(E.equipos[s])));
+  for (const s of ordenDesde(E, mano)) if (napa[s]) manos[s].push(saca());
+
   const m = E.mano = {
     num: E.numMano, rep: E.rep, mano, vira, virasExtra, reglas, piezas: piezasDe(vira),
     mult: reglas.includes(1) ? 2 : 1,
@@ -167,17 +235,29 @@ function empezarMano(E, primera = false) {
     flor: [],
     pila: [],
     ciegas: null,
-    log: [], resultado: null, restoMazo: mazo.length,
+    ruleta, inversa, robin, botadas: [], bombas: [], rusa: null, comodin: null, duelo: null,
+    log, resultado: null, restoMazo: mazo.length,
   };
   if (reglas.includes(12)) m.truco = { nivel: 1, gritador: null, aceptantes: ordenDesde(E, 0) };
+  if (ruleta === "todo") m.truco = { nivel: 3, gritador: null, aceptantes: ordenDesde(E, 0) };
+  if (ruleta === "rusa") m.rusa = MAZO[Math.floor(azar(E) * MAZO.length)];
+  if (ruleta === "comodin") m.comodin = { s: Math.floor(azar(E) * n), usado: false };
+  if (ruleta === "duelo") {
+    const orden = ordenDesde(E, mano).sort((a, b) => E.marcador[b] - E.marcador[a]);
+    m.duelo = { jugadores: [orden[0], orden[1]], apostador: orden[2], apuesta: null };
+    m.activos[orden[2]] = false;
+  }
   logar(E, { k: "reparte", s: E.rep, vira, virasExtra, reglas });
+  if (ruleta) logar(E, { k: "ruleta", v: ruleta });
+  if (robin) logar(E, { k: "robin", ...robin });
 
-  // Fases previas, en orden: ñapa → cambalache → carta al aire → cacería
+  // Fases previas, en orden: ñapa → cambalache → carta al aire → cacería → apuesta del duelo
   if (napa.some(Boolean)) m.previas.push("napa");
   if (reglas.includes(7)) m.previas.push("cambalache");
   if (reglas.includes(2)) m.previas.push("aire");
   const g = gallo(E);
-  if (g !== null && E.marcador[g] >= E.umbralCaceria) m.previas.push("caceria");
+  if (g !== null && E.marcador[g] >= E.umbralCaceria && ruleta !== "duelo") m.previas.push("caceria");
+  if (m.duelo) m.previas.push("apuesta");
   avanzarPrevias(E);
 }
 
@@ -192,13 +272,61 @@ function avanzarPrevias(E) {
       m.pend = ordenDesde(E, m.mano, (s) => E.equipos[s] !== g);
       m.caceria = { gallo: g, estado: "votando" };
     } else if (f === "aireGallo") m.pend = ordenDesde(E, 0, (s) => E.equipos[s] === m.caceria.gallo);
-    else m.pend = ordenDesde(E, m.mano);
+    else if (f === "apuesta") m.pend = [m.duelo.apostador];
+    else m.pend = ordenDesde(E, m.mano, (s) => m.activos[s] || f === "napa");
     if (m.pend.length) return;
   }
-  // Empieza el juego
+  // Empieza el juego (antes, los efectos automáticos de la ruleta)
+  efectosRuleta(E);
   m.iniciales = m.manos.map((h) => [...h]);
   m.fase = "juego";
   nuevaBaza(E, m.mano);
+}
+
+function efectosRuleta(E) {
+  const m = E.mano, n = E.n, r = m.ruleta;
+  const ciega = m.reglas.includes(4);
+  aplicarRuleta(E, m, n, r, ciega);
+  // Las cartas al aire siguen a quien las tenga ahora (el Atraco o el vecino las cambian de mano)
+  const alAire = m.aire.flat();
+  m.aire = m.manos.map((h) => h.filter((c) => alAire.includes(c)));
+}
+function aplicarRuleta(E, m, n, r, ciega) {
+  if (r === "vecino") {
+    const viejas = m.manos.map((h) => [...h]);
+    // Cada uno se queda con las cartas del de su izquierda (el anterior en el orden de juego)
+    for (let s = 0; s < n; s++) m.manos[s] = viejas[(s - dir(E) + n) % n];
+    logar(E, { k: "vecino" });
+  } else if (r === "atraco") {
+    const robos = [];
+    for (let s = 0; s < n; s++) {
+      const v = sig(E, s), h = m.manos[v];
+      robos.push([s, v, h[Math.floor(azar(E) * h.length)]]);
+    }
+    for (const [, v, c] of robos) m.manos[v] = m.manos[v].filter((x) => x !== c);
+    for (const [s, v, c] of robos) {
+      m.manos[s].push(c);
+      logar(E, { k: "atraco", s, v, c: ciega ? null : c, para: [s] });
+      logar(E, { k: "atracado", s: v, de: s, c: ciega ? null : c, para: [v] });
+    }
+    logar(E, { k: "atracoHecho" });
+  } else if (r === "pieza") {
+    const h = m.manos.findIndex((x) => x.includes(m.piezas.perico));
+    const min = Math.min(...E.marcador);
+    const a = ordenDesde(E, m.mano, (s) => E.marcador[E.equipos[s]] === min)[0];
+    if (h >= 0 && a !== h && E.equipos[a] !== E.equipos[h]) {
+      const vuelta = m.manos[a][Math.floor(azar(E) * m.manos[a].length)];
+      m.manos[h] = m.manos[h].filter((x) => x !== m.piezas.perico).concat(vuelta);
+      m.manos[a] = m.manos[a].filter((x) => x !== vuelta).concat(m.piezas.perico);
+      logar(E, { k: "piezaRobada", de: h, a });
+    } else logar(E, { k: "piezaNada" });
+  } else if (r === "bolsillo") {
+    for (let s = 0; s < n; s++) if (m.activos[s] && m.manos[s].length) {
+      const peor = [...m.manos[s]].sort((x, y) => fuerza(m, x) - fuerza(m, y))[0];
+      if (!m.aire[s].includes(peor)) m.aire[s].push(peor);
+      logar(E, { k: "bolsillo", s, c: peor });
+    }
+  }
 }
 
 /** Mano a ciegas: nadie ve sus cartas (ni las propias) hasta que se juegan. */
@@ -207,7 +335,11 @@ export const aCiegas = (m) => !!m && m.reglas.includes(4) && m.fase !== "fin";
 function cerrarPrevia(E) {
   const m = E.mano, f = m.fase;
   if (f === "napa") {
-    for (const [s, c] of Object.entries(m.elec)) { m.manos[s] = m.manos[s].filter((x) => x !== c); logar(E, { k: "napa", s: +s, c: aCiegas(m) ? null : c, para: [+s] }); }
+    for (const [s, c] of Object.entries(m.elec)) {
+      m.manos[s] = m.manos[s].filter((x) => x !== c);
+      if (m.ruleta === "napaTodos") { m.botadas.push({ s: +s, c }); logar(E, { k: "botada", s: +s, c }); }
+      else logar(E, { k: "napa", s: +s, c: aCiegas(m) ? null : c, para: [+s] });
+    }
   } else if (f === "cambalache") {
     const destino = (s) => (E.n === 4 ? (s + 2) % 4 : sig(E, s));
     const pasa = Object.entries(m.elec).map(([s, c]) => [+s, c]);
@@ -218,6 +350,9 @@ function cerrarPrevia(E) {
     for (const [s, c] of Object.entries(m.elec)) { m.aire[s].push(c); logar(E, { k: "aire", s: +s, c }); }
   } else if (f === "aireGallo") {
     for (const [s, c] of Object.entries(m.elec)) { m.aire[s].push(c); logar(E, { k: "aireGallo", s: +s, c }); }
+  } else if (f === "apuesta") {
+    m.duelo.apuesta = m.elec[m.duelo.apostador];
+    logar(E, { k: "apuesta", s: m.duelo.apostador, v: m.duelo.apuesta });
   } else if (f === "caceria") {
     const si = Object.values(m.elec).every(Boolean);
     m.caceria.estado = si ? "si" : "no";
@@ -257,7 +392,18 @@ function siguienteTurno(E) {
 function resolverBaza(E) {
   const m = E.mano, b = bazaActual(m);
   const validas = b.jugadas.filter((j) => m.activos[j.s]);
-  const f = (j) => (j.tapada ? -100 : fuerza(m, j.c));
+  const f = (j) => (j.tapada || j.anulada ? -100 : fuerza(m, j.c));
+  if (m.ruleta === "bomba") {
+    // La Bomba: dos cartas del mismo número en la baza → explota, nadie la gana y esos pierden 1
+    const vistas = validas.filter((j) => !j.tapada && !j.anulada);
+    const repetidos = vistas.filter((j) => vistas.some((k) => k !== j && num(k.c) === num(j.c)));
+    if (repetidos.length) {
+      b.ganador = null; b.bomba = true;
+      for (const j of repetidos) m.bombas.push(j.s);
+      logar(E, { k: "bomba", n: m.bazas.length, quienes: repetidos.map((j) => j.s) });
+      return;
+    }
+  }
   const max = Math.max(...validas.map(f));
   const top = validas.filter((j) => f(j) === max);
   const lados = new Set(top.map((j) => m.bandos[j.s]));
@@ -319,9 +465,9 @@ function retirarLado(E, lado) {
 }
 
 // ---------- Acciones posibles ----------
-const SIMULTANEAS = { napa: "descartar", cambalache: "pasar", aire: "aire", aireGallo: "aire", caceria: "caceria" };
+const SIMULTANEAS = { napa: "descartar", cambalache: "pasar", aire: "aire", aireGallo: "aire", caceria: "caceria", apuesta: "apostar" };
 
-function maxNivel(m) { return m.reglas.includes(11) ? 3 : 4; }
+function maxNivel(m) { return m.reglas.includes(11) || m.ruleta === "reves" ? 3 : 4; }
 function puedeEnvido(E, s) {
   const m = E.mano;
   return m.bazas.length === 1 && !jugoEnBaza(m.bazas[0], s) && m.envido === null && !m.flor.length && m.activos[s];
@@ -336,7 +482,16 @@ const enJuego = (m) => ["juego", "ciegasCantos", "ciegasCartas"].includes(m.fase
 export function accionesPosibles(E, s) {
   const m = E.mano, A = [];
   if (E.fase === "fin" || s == null || s < 0) return A;
-  if (E.fase === "finMano") return [{ t: "seguir" }, { t: "reaccion", opciones: Object.keys(REACCIONES) }];
+  if (E.fase === "golpe") {
+    if (E.golpe.s !== s) return [];
+    return [...[...new Set(E.equipos)].filter((e) => e !== E.equipos[s]).map((e) => ({ t: "golpe", v: e })), { t: "golpe", v: -1 }];
+  }
+  if (E.fase === "finMano") {
+    if (E.voto) return E.voto.votos[s] === undefined ? [{ t: "votar", v: true }, { t: "votar", v: false }] : [];
+    const A0 = [{ t: "seguir" }, { t: "reaccion", opciones: Object.keys(REACCIONES) }];
+    if (E.loco && !E.votoUsado && m.ruleta) A0.push({ t: "proponer_voto" });
+    return A0;
+  }
 
   // Fases simultáneas
   // A ciegas las cartas se eligen por posición (i), sin saber cuál es
@@ -345,6 +500,7 @@ export function accionesPosibles(E, s) {
   const sim = SIMULTANEAS[m.fase];
   if (sim && m.pend.includes(s) && !(s in m.elec)) {
     if (sim === "caceria") A.push({ t: "caceria", v: true }, { t: "caceria", v: false });
+    else if (sim === "apostar") m.duelo.jugadores.forEach((x) => A.push({ t: "apostar", v: x }));
     else m.manos[s].forEach((_, i) => A.push(conCarta(sim, i)));
   }
   if (m.fase === "ciegasCartas" && m.activos[s] && !(s in m.ciegas.elec)) m.manos[s].forEach((_, i) => A.push(conCarta("jugar", i)));
@@ -374,17 +530,23 @@ export function accionesPosibles(E, s) {
   } else if (!top && enJuego(m) && m.turno === s && m.activos[s]) {
     const t = m.truco;
     const puedeGritar = t.nivel < maxNivel(m) && (t.nivel === 0 || (t.aceptantes || []).includes(s));
+    // Truco obligatorio: el primero en jugar no puede tirar (ni pasar) sin gritar truco
+    const debeGritar = m.ruleta === "truco" && t.nivel === 0 && m.bazas.length === 1 && s === m.bazas[0].abre;
     if (m.fase === "ciegasCantos") {
       if (puedeEnvido(E, s)) A.push({ t: "envido" });
       if (puedeFlor(E, s)) A.push({ t: "flor" });
       if (puedeGritar) A.push({ t: "gritar" });
-      A.push({ t: "listo" });
+      if (!debeGritar) A.push({ t: "listo" });
     } else if (m.fase === "juego") {
       if (puedeEnvido(E, s)) A.push({ t: "envido" });
       if (puedeFlor(E, s)) A.push({ t: "flor" });
       if (puedeGritar) A.push({ t: "gritar" });
+      const b = bazaActual(m);
+      if (m.comodin && m.comodin.s === s && !m.comodin.usado) {
+        for (const j of b.jugadas) if (m.activos[j.s] && m.bandos[j.s] !== m.bandos[s] && !j.tapada && !j.anulada) A.push({ t: "anular", v: j.s });
+      }
       const primera = m.bazas.length === 1;
-      m.manos[s].forEach((c, i) => {
+      if (!debeGritar) m.manos[s].forEach((c, i) => {
         A.push(conCarta("jugar", i));
         if (!primera && !ciega && !m.aire[s].includes(c)) A.push({ t: "jugar", c, tapada: true });
       });
@@ -407,7 +569,8 @@ function permitida(A, a) {
 /** Quién tiene que hacer algo para que la partida avance (no cuenta reacciones ni señas). */
 export function esperandoA(E) {
   if (E.fase === "fin") return [];
-  if (E.fase === "finMano") return [];
+  if (E.fase === "golpe") return [E.golpe.s];
+  if (E.fase === "finMano") return E.voto ? ordenDesde(E, 0, (s) => E.voto.votos[s] === undefined) : [];
   const m = E.mano;
   if (SIMULTANEAS[m.fase]) return m.pend.filter((s) => !(s in m.elec));
   if (m.fase === "ciegasCartas") return ordenDesde(E, 0, (s) => m.activos[s] && !(s in m.ciegas.elec));
@@ -430,6 +593,36 @@ function ejecutar(E, s, a) {
   if (a.i != null) a = { ...a, c: m.manos[s][a.i] }; // a ciegas: la carta en esa posición
   switch (a.t) {
     case "seguir": return empezarMano(E);
+    case "proponer_voto":
+      E.votoUsado = true;
+      E.voto = { de: s, ruleta: m.ruleta, votos: { [s]: true } };
+      logar(E, { k: "voto", s, v: m.ruleta });
+      return cerrarVoto(E);
+    case "votar":
+      E.voto.votos[s] = !!a.v;
+      return cerrarVoto(E);
+    case "golpe": {
+      if (a.v >= 0) {
+        const mio = E.equipos[s];
+        [E.marcador[mio], E.marcador[a.v]] = [E.marcador[a.v], E.marcador[mio]];
+        m.resultado.golpe = { s, con: a.v, marcador: [...E.marcador] };
+        m.resultado.marcador = [...E.marcador];
+        logar(E, { k: "golpe", s, con: a.v });
+      } else logar(E, { k: "golpeNo", s });
+      E.golpe = null; E.fase = "finMano";
+      return;
+    }
+    case "apostar":
+      m.elec[s] = a.v;
+      if (m.pend.every((x) => x in m.elec)) cerrarPrevia(E);
+      return;
+    case "anular": {
+      const j = bazaActual(m).jugadas.find((x) => x.s === a.v);
+      j.anulada = true;
+      m.comodin.usado = true;
+      logar(E, { k: "anular", s, d: a.v, c: j.c });
+      return;
+    }
     case "reaccion":
       logar(E, { k: "reaccion", s, v: a.v });
       return;
@@ -459,6 +652,7 @@ function ejecutar(E, s, a) {
             m.manos[x] = m.manos[x].filter((y) => y !== c);
             m.aire[x] = m.aire[x].filter((y) => y !== c);
             b.jugadas.push({ s: x, c, tapada: false });
+            if (c === m.rusa) logar(E, { k: "rusa", s: x, c });
           }
           logar(E, { k: "ciegasVolteo" });
           m.fase = "juego";
@@ -471,6 +665,7 @@ function ejecutar(E, s, a) {
       m.aire[s] = m.aire[s].filter((y) => y !== a.c);
       b.jugadas.push({ s, c: a.c, tapada: !!a.tapada });
       logar(E, { k: "juega", s, c: a.tapada ? null : a.c, tapada: !!a.tapada });
+      if (!a.tapada && a.c === m.rusa) logar(E, { k: "rusa", s, c: a.c });
       if (a.tapada) logar(E, { k: "juegaTapadaPropia", s, c: a.c, para: [s] });
       if (siguienteTurno(E) === null) trasBaza(E);
       return;
@@ -511,6 +706,17 @@ function ejecutar(E, s, a) {
     }
   }
   throw new Error("Acción desconocida");
+}
+
+function cerrarVoto(E) {
+  const v = E.voto, n = E.n;
+  if (Object.keys(v.votos).length < n) return;
+  const si = Object.values(v.votos).filter(Boolean).length;
+  const pasa = si > n / 2;
+  if (pasa) E.repetirRuleta = v.ruleta;
+  logar(E, { k: "votoFin", si, no: n - si, pasa, v: v.ruleta });
+  E.mano.resultado.voto = { pasa, si, no: n - si, ruleta: v.ruleta };
+  E.voto = null;
 }
 
 function frameEnvido(E, s, nivel) {
@@ -589,7 +795,7 @@ function responder(E, s, r) {
 }
 
 // ---------- Fin de la mano y puntos ----------
-function distMano(E, s) { return (s - E.mano.mano + E.n) % E.n; }
+function distMano(E, s) { const d = (s - E.mano.mano + E.n) % E.n; return E.mano.inversa ? (E.n - d) % E.n : d; }
 
 function finMano(E, motivo, ladoGanador) {
   const m = E.mano;
@@ -616,7 +822,8 @@ function finMano(E, motivo, ladoGanador) {
   const env = m.envido;
   if (env && env.estado !== "anulado") {
     for (const g of env.regalos) items.push({ tipo: "envidoNo", s: g.a, pts: g.pts, texto: "No quiero al envido" });
-    const dicen = env.decl.filter((d) => d.v != null).sort((a, b) => b.v - a.v || distMano(E, a.s) - distMano(E, b.s));
+    const orden = m.ruleta === "envido27" ? (a, b) => Math.abs(a.v - 27) - Math.abs(b.v - 27) : (a, b) => b.v - a.v;
+    const dicen = env.decl.filter((d) => d.v != null).sort((a, b) => orden(a, b) || distMano(E, a.s) - distMano(E, b.s));
     let ganador = null;
     for (const d of dicen) {
       mostrar[d.s] = m.iniciales[d.s];
@@ -646,8 +853,22 @@ function finMano(E, motivo, ladoGanador) {
       cobra = [...miembros].sort((a, b) => cuenta(b) - cuenta(a) || (gan.indexOf(a) < 0 ? 9 : gan.indexOf(a)) - (gan.indexOf(b) < 0 ? 9 : gan.indexOf(b)) || distMano(E, a) - distMano(E, b))[0];
     }
     const valor = valorNivel(m, m.truco.nivel);
+    const nombreMano = m.truco.nivel ? GRITOS[m.truco.nivel] : "La mano";
     if (valor === "partido") items.push({ tipo: "partido", s: cobra, pts: 0, texto: "¡Vale partido!" });
-    else items.push({ tipo: "mano", s: cobra, pts: valor * factor(cobra), texto: (m.truco.nivel ? GRITOS[m.truco.nivel] : "La mano") + (factor(cobra) > 1 ? " (Gallo ×2)" : "") });
+    else if (m.ruleta === "reves") {
+      // Puntos al revés: suman los que pierden
+      for (const e of new Set(E.equipos)) if (e !== E.equipos[cobra]) items.push({ tipo: "mano", s: primeroDe(E, e, m.mano), pts: valor, texto: `${nombreMano} (al revés: suma el que pierde)` });
+    } else items.push({ tipo: "mano", s: cobra, pts: valor * factor(cobra), texto: nombreMano + (factor(cobra) > 1 ? " (Gallo ×2)" : "") });
+  }
+
+  // 4. Modo Loco
+  const ganaEq = cobra != null ? E.equipos[cobra] : ladoGanador != null ? E.equipos[ordenDesde(E, 0, (x) => m.bandos[x] === ladoGanador)[0]] : null;
+  if (m.ruleta === "todo" && ganaEq != null) {
+    for (const e of new Set(E.equipos)) if (e !== ganaEq) items.push({ tipo: "castigo", s: primeroDe(E, e, m.mano), pts: -3, texto: "Todo o nada: perdió la mano" });
+  }
+  for (const x of m.bombas) items.push({ tipo: "bomba", s: x, pts: -1, texto: "🧨 Le explotó la bomba" });
+  if (m.duelo && m.duelo.apuesta != null && ganaEq != null && E.equipos[m.duelo.apuesta] === ganaEq) {
+    items.push({ tipo: "apuesta", s: m.duelo.apostador, pts: 1, texto: "Acertó la apuesta del duelo" });
   }
 
 
@@ -656,7 +877,7 @@ function finMano(E, motivo, ladoGanador) {
     if (E.ganador != null) { it.sinContar = true; continue; }
     it.equipo = E.equipos[it.s];
     if (it.tipo === "partido") { E.ganador = it.equipo; continue; }
-    E.marcador[it.equipo] += it.pts;
+    E.marcador[it.equipo] = Math.max(0, E.marcador[it.equipo] + it.pts);
     if (E.marcador[it.equipo] >= E.meta) E.ganador = it.equipo;
   }
   m.resultado = { motivo, lado: ladoGanador, cobra, items, mostrar, marcador: [...E.marcador] };
@@ -664,6 +885,12 @@ function finMano(E, motivo, ladoGanador) {
   if (E.historial.length > 60) E.historial.shift();
   logar(E, { k: "finMano", cobra });
   E.fase = E.ganador != null ? "fin" : "finMano";
+  // Golpe de Estado (modo Loco): quien gana la mano tras ganar una baza con un 4 puede cambiar su marcador
+  if (E.fase === "finMano" && E.loco && cobra != null) {
+    const conCuatro = m.bazas.some((b) => b.ganador === cobra && b.jugadas.some((j) => j.s === cobra && !j.tapada && !j.anulada && num(j.c) === 4));
+    const otros = [...new Set(E.equipos)].filter((e) => e !== E.equipos[cobra] && E.marcador[e] > E.marcador[E.equipos[cobra]]);
+    if (conCuatro && otros.length) { E.golpe = { s: cobra }; E.fase = "golpe"; logar(E, { k: "golpePosible", s: cobra }); }
+  }
 }
 
 // ---------- Lo que ve cada uno ----------
@@ -673,7 +900,7 @@ export function vista(E, s = -1) {
   const yo = s >= 0 && s < E.n ? s : -1;
   const ciega = aCiegas(m);
   return {
-    n: E.n, meta: E.meta, rapida: E.rapida, equipos: E.equipos, marcador: E.marcador, rep: E.rep, numMano: E.numMano,
+    n: E.n, meta: E.meta, rapida: E.rapida, loco: E.loco, golpe: E.golpe, voto: E.voto, votoUsado: E.votoUsado, equipos: E.equipos, marcador: E.marcador, rep: E.rep, numMano: E.numMano,
     fase: E.fase, ganador: E.ganador, umbralCaceria: E.umbralCaceria, distNapa: E.distNapa, gallo: gallo(E),
     historial: E.historial.slice(-12),
     mano: {
@@ -688,6 +915,9 @@ export function vista(E, s = -1) {
       pila: top ? { t: top.t, nivel: top.nivel, de: top.de, espera: top.cola[0], cola: top.cola } : null,
       esperando: esperandoA(E),
       ciegas: ciega,
+      ruleta: m.ruleta, inversa: m.inversa, robin: m.robin, botadas: m.botadas, bombas: m.bombas, duelo: m.duelo,
+      rusa: m.rusa && (fin || m.bazas.some((b) => b.jugadas.some((j) => j.c === m.rusa && !j.tapada))) ? m.rusa : null,
+      comodin: m.comodin?.usado ? m.comodin : null,
       log: m.log.filter((l) => !l.para || l.para.includes(yo)).slice(-40),
       resultado: m.resultado,
     },
@@ -695,6 +925,7 @@ export function vista(E, s = -1) {
       asiento: yo, cartas: ciega ? m.manos[yo].map((c) => (m.aire[yo].includes(c) ? c : null)) : m.manos[yo], acciones: accionesPosibles(E, yo),
       envido: ciega ? null : puntosEnvido((m.iniciales || m.manos)[yo].slice(0, 4), m.piezas),
       flor: ciega ? null : m.iniciales ? puntosFlor(m.iniciales[yo], m.piezas) : null,
+      comodin: !!(m.comodin && m.comodin.s === yo && !m.comodin.usado),
       eleccion: ciega ? null : SIMULTANEAS[m.fase] ? m.elec[yo] ?? null : m.fase === "ciegasCartas" ? m.ciegas.elec[yo] ?? null : null,
     } : null,
   };
@@ -715,7 +946,13 @@ function botElige(E, s, rnd) {
   const A = accionesPosibles(E, s).filter((a) => a.t !== "reaccion");
   if (!A.length) return null;
   const tiene = (t) => A.find((a) => a.t === t);
+  if (tiene("votar")) return { t: "votar", v: rnd() < 0.5 };
+  if (tiene("golpe")) {
+    const op = A.filter((a) => a.t === "golpe" && a.v >= 0).sort((x, y) => E.marcador[y.v] - E.marcador[x.v])[0];
+    return op || { t: "golpe", v: -1 };
+  }
   if (tiene("seguir")) return { t: "seguir" };
+  if (tiene("apostar")) { const op = A.filter((a) => a.t === "apostar"); return op[Math.floor(rnd() * op.length)]; }
   const f = (c) => fuerza(m, c);
   const mano = [...m.manos[s]].sort((a, b) => f(a) - f(b));
   const fuerzaMano = mano.reduce((t, c) => t + Math.max(0, f(c) + (m.reglas.includes(6) ? 17 : 0)), 0) / Math.max(1, mano.length);
@@ -747,13 +984,16 @@ function botElige(E, s, rnd) {
   if (tiene("gritar") && (fuerzaMano > 11 || rnd() < 0.07)) return { t: "gritar" };
   if (tiene("listo")) return { t: "listo" };
 
+  const anular = A.filter((a) => a.t === "anular");
+  if (anular.length && rnd() < 0.5) return anular[0];
   const jugables = A.filter((a) => a.t === "jugar" && !a.tapada);
+  // Sin carta que tirar (p. ej. truco obligatorio): grita
+  if (!jugables.length) return tiene("gritar") || A.find((a) => a.t !== "anular") || A[0];
   if (aCiegas(m)) return { t: "jugar", c: mano[0] };
-  if (!jugables.length) return A[0];
   if (m.fase === "ciegasCartas") return { t: "jugar", c: mano[Math.floor(mano.length / 2)] };
   const b = bazaActual(m);
-  const rivales = b.jugadas.filter((j) => m.activos[j.s] && m.bandos[j.s] !== m.bandos[s] && !j.tapada);
-  const companeroGana = b.jugadas.some((j) => m.activos[j.s] && m.bandos[j.s] === m.bandos[s] && !j.tapada && rivales.every((r) => f(j.c) > f(r.c)));
+  const rivales = b.jugadas.filter((j) => m.activos[j.s] && m.bandos[j.s] !== m.bandos[s] && !j.tapada && !j.anulada);
+  const companeroGana = b.jugadas.some((j) => m.activos[j.s] && m.bandos[j.s] === m.bandos[s] && !j.tapada && !j.anulada && rivales.every((r) => f(j.c) > f(r.c)));
   const mejorRival = rivales.length ? Math.max(...rivales.map((j) => f(j.c))) : -Infinity;
   const aire = m.aire[s];
   if (aire.length && mano.length <= aire.length + 0) return { t: "jugar", c: aire[0] };

@@ -54,6 +54,7 @@ Truco venezolano para 2, 3 o 4 (con 4, en parejas), con las reglas del grupo: la
 - **Cerrar mesas:** quien abre la mesa puede cerrarla cuando quiera. Las mesas sin ninguna jugada en 15 minutos se cierran solas (pg_cron cada 5 minutos).
 - **Si alguien se va,** un bot juega por él (puede volver desde el menú ⋯). Quien abrió la mesa puede poner un bot en lugar de alguien que no responde.
 - **Ranking:** victorias de las partidas sin bots.
+- **Modo Loco 🌶️ (a 48):** dos viras en cada mano y una ruleta de caos que cambia las reglas de cada mano (15 reglas: el Atraco, Bolsillo roto, Mano del vecino, Pieza robada, Todo o nada, Truco obligatorio, Puntos al revés, Envido loco, Ruleta rusa, Ronda a la inversa, La Bomba, Comodín del Caos, Robin Hood, Duelo y Ñapa para todos), más el Golpe de Estado y la Votación picante. La Cacería empieza en 32 y la Ñapa a 15 puntos.
 - **Cartas:** baraja española en estilo minimalista, dibujada en SVG (`zaperoco/naipes.js`).
 
 Montaje: ejecutar `supabase/16_zaperoco.sql` y desplegar `supabase/functions/zaperoco` (sin verificación JWT en la puerta: `supabase functions deploy zaperoco --no-verify-jwt`). El motor vive en `zaperoco/motor.js`; tras cambiarlo, ejecutar `scripts/sincronizar-motor.sh` para copiarlo a la función. Pruebas: `node --test pruebas/zaperoco.test.mjs`.

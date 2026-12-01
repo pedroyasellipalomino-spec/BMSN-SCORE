@@ -16,7 +16,7 @@ const responder = (cuerpo: unknown, status = 200) => Response.json(cuerpo, { sta
 class Fallo extends Error {}
 
 type Asiento = { persona_id: string | null; user_id?: string | null; nombre: string; bot?: boolean; emoji?: string; foto?: string | null; color?: number | null } | null;
-type Sala = { id: string; codigo: string; creador: string; estado: string; opciones: { n: number; rapida?: boolean }; asientos: Asiento[]; avisada: string | null };
+type Sala = { id: string; codigo: string; creador: string; estado: string; opciones: { n: number; rapida?: boolean; loco?: boolean }; asientos: Asiento[]; avisada: string | null };
 type Persona = { id: string; nombre: string; user_id: string; emoji?: string; foto?: string | null; color?: number | null };
 
 const NOMBRES_BOT = ["Bot Perico", "Bot Perica", "Bot Gallo", "Bot Ñapa"];
@@ -50,7 +50,7 @@ async function guardar(sala: Sala, version: number, E: unknown, cambios: Record<
 
 /** Juegan los bots (y quien esté marcado como bot) hasta que le toque a una persona. */
 function turnoBots(sala: Sala, E: ReturnType<typeof Z.nuevaPartida>) {
-  for (let i = 0; i < 400 && E.fase === "mano"; i++) {
+  for (let i = 0; i < 400 && E.fase !== "fin"; i++) {
     const bots = Z.esperandoA(E).filter((s: number) => sala.asientos[s]?.bot);
     if (!bots.length) break;
     const s = bots[0];
@@ -85,7 +85,7 @@ async function accion(persona: Persona, body: Record<string, unknown>) {
     asientos[0] = asientoDe(persona);
     for (let intento = 0; intento < 6; intento++) {
       const codigo = Array.from({ length: 4 }, () => LETRAS[Math.floor(Math.random() * LETRAS.length)]).join("");
-      const { data, error } = await sb.from("zap_salas").insert({ codigo, creador: persona.id, opciones: { n, rapida: !!body.rapida }, asientos }).select("*").single();
+      const { data, error } = await sb.from("zap_salas").insert({ codigo, creador: persona.id, opciones: { n, rapida: !body.loco && !!body.rapida, loco: !!body.loco }, asientos }).select("*").single();
       if (error) { if (/duplicate/.test(error.message)) continue; throw new Error(error.message); }
       await sb.from("zap_estado").insert({ sala_id: data.id, estado: null, version: 0 });
       await guardar(data as Sala, 0, null, {});
@@ -185,7 +185,7 @@ async function accion(persona: Persona, body: Record<string, unknown>) {
           const min = Math.min(...E.marcador);
           napaInicial = E.marcador.map((v: number, i: number) => (v === min ? i : -1)).filter((i: number) => i >= 0);
         }
-        E = Z.nuevaPartida({ n: sala.opciones.n, rapida: !!sala.opciones.rapida, napaInicial });
+        E = Z.nuevaPartida({ n: sala.opciones.n, rapida: !!sala.opciones.rapida, loco: !!sala.opciones.loco, napaInicial });
         E = turnoBots(sala, E);
         cambios.estado = "jugando";
         break;

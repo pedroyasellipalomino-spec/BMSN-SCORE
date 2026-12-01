@@ -229,3 +229,25 @@ body.en-mesa main { max-width: none; padding: 0; margin: 0; }
 .z-mimano.ciegas .carta.toca { cursor: pointer; }
 .z-jugada.previa { opacity: .55; }
 .z-bazas { margin-top: 12px; }
+
+/* ---------- Modo Loco 🌶️ ---------- */
+.z-regla.loco { background: linear-gradient(90deg, #ff3d3d, #ff9f1c); color: #fff; }
+.z-loco-txt { margin-top: 8px; font-size: 12.5px; }
+.z-loco-datos { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.z-loco-dato { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; background: var(--soft); border-radius: 8px; padding: 3px 7px; }
+.z-loco-dato .carta.mini { --w: 18px; }
+.carta.anulada { filter: grayscale(1) opacity(.5); }
+.carta.anulada::after { content: "anulada"; position: absolute; bottom: -18px; left: 0; right: 0; text-align: center; font: 600 10px/1 var(--sans); color: var(--accent); text-transform: uppercase; }
+.z-regla-num.loco { background: linear-gradient(135deg, #ff3d3d, #ff9f1c); font-size: 18px; }
+.z-regla-fila.actual { background: rgb(var(--accent-rgb) / .1); border-radius: 10px; padding-left: 6px; }
+.z-ruleta { position: fixed; inset: 0; z-index: 45; display: grid; place-items: center; background: rgb(0 0 0 / .7); animation: fundir .2s ease; cursor: pointer; padding: 20px; }
+.z-ruleta-caja { width: min(360px, 100%); background: var(--hoja); border: 2px solid #ff7a1c; border-radius: 24px; padding: 22px 20px; text-align: center; display: grid; gap: 12px; box-shadow: 0 0 40px rgb(255 90 30 / .35); }
+.z-ruleta-rodillo { height: 34px; overflow: hidden; border-radius: 10px; background: var(--soft); position: relative; animation: z-desaparece .2s ease 1.6s forwards; }
+.z-ruleta-tira { display: grid; animation: z-giro 1.6s cubic-bezier(.15, .7, .3, 1) forwards; }
+.z-ruleta-tira span { height: 34px; line-height: 34px; font-weight: 700; white-space: nowrap; }
+.z-ruleta-final { opacity: 0; transform: scale(.7); animation: z-sale .45s cubic-bezier(.2, 1.4, .4, 1) 1.7s forwards; }
+.z-ruleta-emoji { font-size: 54px; line-height: 1; }
+.z-ruleta-final p { margin: 6px 0 0; color: var(--ink-2); }
+@keyframes z-giro { from { transform: translateY(0); } to { transform: translateY(-1020px); } }
+@keyframes z-desaparece { to { height: 0; opacity: 0; } }
+@keyframes z-sale { to { opacity: 1; transform: none; } }
