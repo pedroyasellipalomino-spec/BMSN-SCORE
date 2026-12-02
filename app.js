@@ -1284,6 +1284,19 @@
     return `${fue}/${delMes.length} ${MESES[+mes.slice(5) - 1]}${casas ? ` · 🏠 ${casas} casa${casas === 1 ? "" : "s"}` : ""}`;
   }
 
+  // ---------- Votos (solo admin): quién votó a quién y cuándo ----------
+  const votanteDe = (v) => S.personas.find((p) => p.user_id && p.user_id === v.user_id) || null;
+  const nombreVotante = (v) => votanteDe(v)?.nombre || v.email || "?";
+  const cuandoVoto = (f) => { const d = new Date(f); return `${fechaCorta(d.toLocaleDateString("en-CA", { timeZone: TZ }))} · ${horaDe(f)}`; };
+  function votosDetalle(votantes) {
+    const porPersona = Object.values(votantes.reduce((a, v) => { const k = v.user_id || v.email; (a[k] ??= { v, ops: [], f: v.fecha }).ops.push(v.opcion); if (v.fecha > a[k].f) a[k].f = v.fecha; return a; }, {}))
+      .sort((a, b) => (b.f || "").localeCompare(a.f || ""));
+    return `<details class="votos-admin"><summary>🔍 Quién votó a quién · ${porPersona.length} persona${porPersona.length === 1 ? "" : "s"} <span class="sub">(solo tú lo ves)</span></summary>
+      <div class="lista">${porPersona.map(({ v, ops, f }) => { const q = votanteDe(v); const auto = q && ops.includes(q.nombre);
+        return `<div class="fila">${avatar(q || { nombre: v.email || "?" }, "sm")}<span class="cuerpo"><div class="nom">${esc(nombreVotante(v))}${auto ? ' <span class="insignia mini" title="Votó por sí mismo (antes del bloqueo)">⚠️ se votó</span>' : ""}</div>
+          <div class="det">→ ${esc(ops.join(", "))}</div></span><span class="sub votos-hora">${f ? cuandoVoto(f) : ""}</span></div>`; }).join("")}</div></details>`;
+  }
+
   let seleccionNom = {};
   function tarjetaEncuesta(e) {
     const tipo = tipoDe(e), ab = abierta(e);
@@ -1292,7 +1305,7 @@
     const verRes = !ab || mios.length > 0 || S.admin;
     const votantes = S.votosAdmin.filter((v) => v.encuesta_id === e.id);
     const multi = tipo === "nominacion";
-    const sel = multi ? (seleccionNom[e.id] ??= new Set(mios)) : null;
+    const sel = multi ? (seleccionNom[e.id] ??= new Set(mios.filter((o) => o !== S.yo?.nombre))) : null;
     const fin = multi ? finalDe(e) : null;
     const top = multi && verRes ? new Set(topNominados(e)) : new Set();
     const estado = e.cerrada ? "Cerrada" : ab ? "Abierta" : e.mes > mesActual() ? "Próxima" : "Cerrada";
@@ -1308,9 +1321,11 @@
       ${orden.map((x) => {
         const w = verRes && max ? (x.n / (multi ? max : total || 1)) * 100 : 0;
         const marcado = multi ? sel.has(x.o) : mios.includes(x.o);
-        return `<button class="opc ${marcado ? "mia" : ""} ${verRes && x.n && (multi ? top.has(x.o) : x.n === max) ? "gana" : ""}" data-a="${multi ? "nom-toggle" : "votar"}" data-id="${e.id}" data-v="${esc(x.o)}" ${ab ? "" : "disabled"}>
+        const yoMismo = !!S.yo && x.o === S.yo.nombre;
+        const quienes = S.admin ? votantes.filter((v) => v.opcion === x.o).map((v) => nombreVotante(v).split(" ")[0]) : [];
+        return `<button class="opc ${marcado ? "mia" : ""} ${yoMismo ? "yo-mismo" : ""} ${verRes && x.n && (multi ? top.has(x.o) : x.n === max) ? "gana" : ""}" data-a="${multi ? "nom-toggle" : "votar"}" data-id="${e.id}" data-v="${esc(x.o)}" ${ab && !yoMismo ? "" : "disabled"} ${yoMismo ? 'title="No puedes votarte a ti mismo"' : ""}>
           <i class="relleno" style="width:${w}%"></i>
-          <span>${marcado ? '<span class="check">✓</span>' : ""}${esc(x.o)}${multi && verRes && top.has(x.o) ? ' <span class="insignia mini">Top</span>' : ""}${tipo !== "simple" && datosMes(x.o, e.mes) ? `<small class="opc-datos">${datosMes(x.o, e.mes)}</small>` : ""}</span>
+          <span>${marcado ? '<span class="check">✓</span>' : ""}${esc(x.o)}${multi && verRes && top.has(x.o) ? ' <span class="insignia mini">Top</span>' : ""}${yoMismo ? ' <span class="insignia mini">Tú</span>' : ""}${tipo !== "simple" && datosMes(x.o, e.mes) ? `<small class="opc-datos">${datosMes(x.o, e.mes)}</small>` : ""}${quienes.length ? `<small class="opc-quienes">🔍 ${esc(quienes.join(", "))}</small>` : ""}</span>
           <span class="pct">${verRes ? (multi ? `${x.n} voto${x.n === 1 ? "" : "s"}` : Math.round(total ? (x.n / total) * 100 : 0) + "%") : ""}</span>
         </button>`;
       }).join("")}
@@ -1323,7 +1338,7 @@
         ? `<button class="btn full" style="margin-top:12px" data-a="crear-final" data-id="${e.id}">🔥 Cerrar nominados y abrir la votación final →</button>`
         : `<button class="btn sec full" style="margin-top:12px" disabled>🔒 Final bloqueada · ${participacionNom(e).votantes}/${participacionNom(e).necesarios} votos necesarios</button>`) : ""}
       ${S.admin && tipo === "final" && !e.cerrada ? `<button class="btn sec full" style="margin-top:12px" data-a="cerrar-encuesta" data-id="${e.id}">🏆 Cerrar y proclamar al jugador del mes</button>` : ""}
-      ${S.admin && votantes.length ? `<details style="margin-top:10px;font-size:13px;color:var(--muted)"><summary>Quién votó (${new Set(votantes.map((v) => v.email)).size})</summary>${Object.entries(votantes.reduce((a, v) => ((a[v.email] ??= []).push(v.opcion), a), {})).map(([m, o]) => `<div>${esc(m)} → ${esc(o.join(", "))}</div>`).join("")}</details>` : ""}
+      ${S.admin && votantes.length ? votosDetalle(votantes) : ""}
     </div>`;
   }
 
@@ -2093,6 +2108,7 @@
     },
     votar: async (d) => {
       if (!S.user) return hojaLogin("Entra con tu correo para votar. Se cuenta un voto por correo.");
+      if (S.yo && d.v === S.yo.nombre) return toast("No puedes votarte a ti mismo", true);
       const mios = S.misVotos[d.id] || [];
       if (mios.length === 1 && mios[0] === d.v) return;
       const enHoja = hoja.open;
@@ -2101,6 +2117,7 @@
     },
     "nom-toggle": (d) => {
       if (!S.user) return hojaLogin("Entra con tu correo para nominar.");
+      if (S.yo && d.v === S.yo.nombre) return toast("No puedes votarte a ti mismo", true);
       const e = S.encuestas.find((x) => x.id === d.id);
       const sel = (seleccionNom[d.id] ??= new Set(S.misVotos[d.id] || []));
       if (sel.has(d.v)) sel.delete(d.v);
