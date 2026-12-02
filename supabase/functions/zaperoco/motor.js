@@ -23,6 +23,8 @@ export const REGLAS = {
   12: { nombre: "Mano del Rey", corto: "La mano arranca valiendo truco" },
 };
 export const GRITOS = ["", "Truco", "Retruco", "Vale nueve", "Vale partido"];
+/** En el truco clásico el último grito se llama "vale juego". */
+export const nombreGrito = (E, nivel) => (nivel === 4 && E?.clasico ? "Vale juego" : GRITOS[nivel]);
 
 /** Modo Loco 🌶️: cada mano gira la ruleta y sale una de estas reglas. */
 export const RULETA = {
@@ -115,12 +117,15 @@ export function puntosFlor(cartas, pz) {
 export function nuevaPartida(op) {
   const n = op.n;
   if (![2, 3, 4].includes(n)) throw new Error("Zaperoco se juega de 2, 3 o 4");
-  const loco = !!op.loco, rapida = !loco && !!op.rapida;
+  // Truco venezolano clásico: sin reglas de la vira, sin Gallo ni Cacería, sin Ñapa, con "irse al mazo"
+  const clasico = !!op.clasico;
+  if (clasico && ![2, 4].includes(n)) throw new Error("El truco clásico se juega de 2 o de 4 (parejas)");
+  const loco = !clasico && !!op.loco, rapida = !clasico && !loco && !!op.rapida;
   const E = {
-    v: 1, n, rapida, loco,
-    meta: op.meta || (loco ? 48 : rapida ? 15 : 24),
-    umbralCaceria: loco ? 32 : rapida ? 10 : 16,
-    distNapa: loco ? 15 : rapida ? 6 : 10,
+    v: 1, n, rapida, loco, clasico,
+    meta: op.meta || (clasico ? 24 : loco ? 48 : rapida ? 15 : 24),
+    umbralCaceria: clasico ? 9999 : loco ? 32 : rapida ? 10 : 16,
+    distNapa: clasico ? 9999 : loco ? 15 : rapida ? 6 : 10,
     votoUsado: false, voto: null, golpe: null, repetirRuleta: null,
     equipos: Array.from({ length: n }, (_, s) => (n === 4 ? s % 2 : s)),
     marcador: Array(n === 4 ? 2 : n).fill(0),
@@ -194,7 +199,7 @@ function empezarMano(E, primera = false) {
     while (!virasExtra.length) { const c = saca(); if (num(c) !== 10 && num(c) !== num(vira)) virasExtra.push(c); }
     reglas = [num(vira), num(virasExtra[0])].sort((a, b) => a - b);
   }
-  if (E.sinReglas) reglas = [];
+  if (E.sinReglas || E.clasico) reglas = [];
 
   // La ruleta del modo Loco
   E.mano = { ruleta: anterior?.ruleta }; // para no repetir la anterior
@@ -541,6 +546,7 @@ export function accionesPosibles(E, s) {
       if (puedeEnvido(E, s)) A.push({ t: "envido" });
       if (puedeFlor(E, s)) A.push({ t: "flor" });
       if (puedeGritar) A.push({ t: "gritar" });
+      if (E.clasico) A.push({ t: "mazo" });
       const b = bazaActual(m);
       if (m.comodin && m.comodin.s === s && !m.comodin.usado) {
         for (const j of b.jugadas) if (m.activos[j.s] && m.bandos[j.s] !== m.bandos[s] && !j.tapada && !j.anulada) A.push({ t: "anular", v: j.s });
@@ -694,6 +700,15 @@ function ejecutar(E, s, a) {
     }
     case "quiero": case "no_quiero": case "subir":
       return responder(E, s, a.t);
+    case "mazo": {
+      // Irse al mazo (truco clásico): tu lado deja la mano y los rivales cobran lo que vale ahora
+      const lado = m.bandos[s];
+      retirarLado(E, lado);
+      const rival = ordenDesde(E, sig(E, s), (x) => m.activos[x])[0];
+      m.regalos.push({ a: rival, pts: valorNivel(m, m.truco.nivel), nivel: m.truco.nivel, lado, mazo: true });
+      logar(E, { k: "mazo", s });
+      return finMano(E, "retiro", m.bandos[rival]);
+    }
     case "declarar": case "son_buenas": case "ensenar": {
       const top = m.pila[m.pila.length - 1];
       top.cola.shift();
@@ -839,8 +854,9 @@ function finMano(E, motivo, ladoGanador) {
   const esGallo = (s) => cac && E.equipos[s] === cac.gallo;
   const factor = (s) => (esGallo(s) && ladoGanador === m.bandos[s] ? 2 : 1);
   for (const g of m.regalos) {
-    const pts = g.pts === "partido" ? 0 : g.pts;
-    items.push({ tipo: "regalo", s: g.a, pts: pts * factor(g.a), texto: `No quiero al ${GRITOS[g.nivel].toLowerCase()}` + (factor(g.a) > 1 ? " (Gallo ×2)" : "") });
+    if (g.pts === "partido") { items.push({ tipo: "partido", s: g.a, pts: 0, texto: "Se fueron al mazo con vale juego" }); continue; }
+    const texto = g.mazo ? "Se fueron al mazo" : `No quiero al ${nombreGrito(E, g.nivel).toLowerCase()}`;
+    items.push({ tipo: "regalo", s: g.a, pts: g.pts * factor(g.a), texto: texto + (factor(g.a) > 1 ? " (Gallo ×2)" : "") });
   }
   let cobra = null;
   if (motivo === "bazas") {
@@ -853,8 +869,8 @@ function finMano(E, motivo, ladoGanador) {
       cobra = [...miembros].sort((a, b) => cuenta(b) - cuenta(a) || (gan.indexOf(a) < 0 ? 9 : gan.indexOf(a)) - (gan.indexOf(b) < 0 ? 9 : gan.indexOf(b)) || distMano(E, a) - distMano(E, b))[0];
     }
     const valor = valorNivel(m, m.truco.nivel);
-    const nombreMano = m.truco.nivel ? GRITOS[m.truco.nivel] : "La mano";
-    if (valor === "partido") items.push({ tipo: "partido", s: cobra, pts: 0, texto: "¡Vale partido!" });
+    const nombreMano = m.truco.nivel ? nombreGrito(E, m.truco.nivel) : "La mano";
+    if (valor === "partido") items.push({ tipo: "partido", s: cobra, pts: 0, texto: `¡${nombreGrito(E, 4)}!` });
     else if (m.ruleta === "reves") {
       // Puntos al revés: suman los que pierden
       for (const e of new Set(E.equipos)) if (e !== E.equipos[cobra]) items.push({ tipo: "mano", s: primeroDe(E, e, m.mano), pts: valor, texto: `${nombreMano} (al revés: suma el que pierde)` });
@@ -900,7 +916,7 @@ export function vista(E, s = -1) {
   const yo = s >= 0 && s < E.n ? s : -1;
   const ciega = aCiegas(m);
   return {
-    n: E.n, meta: E.meta, rapida: E.rapida, loco: E.loco, golpe: E.golpe, voto: E.voto, votoUsado: E.votoUsado, equipos: E.equipos, marcador: E.marcador, rep: E.rep, numMano: E.numMano,
+    n: E.n, meta: E.meta, rapida: E.rapida, loco: E.loco, clasico: E.clasico, juego: E.clasico ? "truco" : "zaperoco", golpe: E.golpe, voto: E.voto, votoUsado: E.votoUsado, equipos: E.equipos, marcador: E.marcador, rep: E.rep, numMano: E.numMano,
     fase: E.fase, ganador: E.ganador, umbralCaceria: E.umbralCaceria, distNapa: E.distNapa, gallo: gallo(E),
     historial: E.historial.slice(-12),
     mano: {

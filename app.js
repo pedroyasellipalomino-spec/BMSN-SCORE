@@ -466,7 +466,8 @@
 
   // ---------- Vistas ----------
   const vistaActual = () => {
-    const v = (location.hash.slice(1).match(/^(inicio|planes|encuestas|gente|admin|cartas)(?=\/|$)/) || ["inicio"])[0];
+    let v = (location.hash.slice(1).match(/^(inicio|planes|encuestas|gente|admin|cartas|arcade)(?=\/|$)/) || ["inicio"])[0];
+    if (v === "arcade") v = "cartas"; // el Arcade (Zaperoco, truco y dominó) vive en cartas.js
     return v === "admin" && !S.admin ? "inicio" : v;
   };
 

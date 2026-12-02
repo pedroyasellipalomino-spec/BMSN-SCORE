@@ -3,4 +3,5 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cp zaperoco/motor.js supabase/functions/zaperoco/motor.js
-echo "Motor copiado a supabase/functions/zaperoco/motor.js"
+cp zaperoco/domino.js supabase/functions/zaperoco/domino.js
+echo "Motores copiados a supabase/functions/zaperoco/"

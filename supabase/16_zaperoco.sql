@@ -149,3 +149,56 @@ do $$ begin
   alter publication supabase_realtime add table public.zap_vistas;
 exception when duplicate_object then null; when undefined_object then null;
 end $$;
+
+-- ---------- Arcade (17): truco clásico y dominó en las mismas mesas ----------
+-- opciones.juego de zap_salas: 'zaperoco' (por defecto), 'truco' o 'domino'.
+alter table public.zap_resultados add column if not exists juego text not null default 'zaperoco';
+
+create or replace function public.zap_guardar(p_sala uuid, p_version int, p_estado jsonb, p_sala_cambios jsonb, p_vistas jsonb)
+returns boolean
+language plpgsql security definer set search_path = public as $$
+declare r jsonb := p_sala_cambios -> 'resultado';
+begin
+  update zap_estado set estado = p_estado, version = version + 1 where sala_id = p_sala and version = p_version;
+  if not found then return false; end if;
+
+  update zap_salas set
+    publico = case when p_sala_cambios ? 'publico' then p_sala_cambios -> 'publico' else publico end,
+    estado = coalesce(p_sala_cambios ->> 'estado', estado),
+    asientos = coalesce(p_sala_cambios -> 'asientos', asientos),
+    opciones = coalesce(p_sala_cambios -> 'opciones', opciones),
+    avisada = case when p_sala_cambios ? 'avisada' then now() else avisada end,
+    version = p_version + 1,
+    actualizada = now()
+  where id = p_sala;
+
+  delete from zap_vistas v where v.sala_id = p_sala
+    and not exists (select 1 from jsonb_array_elements(p_vistas) x where (x ->> 'asiento')::int = v.asiento and (x ->> 'user_id')::uuid = v.user_id);
+  insert into zap_vistas (sala_id, asiento, user_id, vista, version)
+    select p_sala, (x ->> 'asiento')::int, (x ->> 'user_id')::uuid, x -> 'vista', p_version + 1 from jsonb_array_elements(p_vistas) x
+  on conflict (sala_id, asiento) do update set user_id = excluded.user_id, vista = excluded.vista, version = excluded.version;
+
+  if r is not null then
+    insert into zap_resultados (sala_id, n, jugadores, ganadores, marcador, manos, con_bots, juego)
+    values (p_sala, (r ->> 'n')::int,
+      array(select jsonb_array_elements_text(r -> 'jugadores'))::uuid[],
+      array(select jsonb_array_elements_text(r -> 'ganadores'))::uuid[],
+      r -> 'marcador', coalesce((r ->> 'manos')::int, 0), coalesce((r ->> 'con_bots')::boolean, false),
+      coalesce(r ->> 'juego', 'zaperoco'));
+  end if;
+  return true;
+end $$;
+revoke execute on function public.zap_guardar(uuid, int, jsonb, jsonb, jsonb) from public, anon, authenticated;
+grant execute on function public.zap_guardar(uuid, int, jsonb, jsonb, jsonb) to service_role;
+
+-- Ranking por juego (solo partidas sin bots)
+drop function if exists public.zap_ranking();
+create or replace function public.zap_ranking()
+returns table(juego text, persona_id uuid, jugadas bigint, ganadas bigint, ultima timestamptz)
+language sql stable security definer set search_path = public as $$
+  select r.juego, p, count(*), count(*) filter (where p = any(r.ganadores)), max(r.fecha)
+  from zap_resultados r, unnest(r.jugadores) p
+  where not r.con_bots
+  group by r.juego, p
+$$;
+grant execute on function public.zap_ranking() to anon, authenticated;

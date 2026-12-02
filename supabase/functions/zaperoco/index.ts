@@ -5,6 +5,13 @@
 //   supabase functions deploy zaperoco --no-verify-jwt
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import * as Z from "./motor.js";
+import * as D from "./domino.js";
+
+// Arcade: tres juegos sobre las mismas mesas. Zaperoco y truco clásico usan el motor del truco; el dominó, el suyo.
+type Juego = "zaperoco" | "truco" | "domino";
+// deno-lint-ignore no-explicit-any
+type Motor = any;
+const motorDe = (sala: { opciones: { juego?: Juego } }): Motor => (sala.opciones.juego === "domino" ? D : Z);
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = {
@@ -16,7 +23,7 @@ const responder = (cuerpo: unknown, status = 200) => Response.json(cuerpo, { sta
 class Fallo extends Error {}
 
 type Asiento = { persona_id: string | null; user_id?: string | null; nombre: string; bot?: boolean; emoji?: string; foto?: string | null; color?: number | null } | null;
-type Sala = { id: string; codigo: string; creador: string; estado: string; opciones: { n: number; rapida?: boolean; loco?: boolean }; asientos: Asiento[]; avisada: string | null };
+type Sala = { id: string; codigo: string; creador: string; estado: string; opciones: { n: number; juego?: Juego; rapida?: boolean; loco?: boolean; meta?: number; capicua?: boolean }; asientos: Asiento[]; avisada: string | null };
 type Persona = { id: string; nombre: string; user_id: string; emoji?: string; foto?: string | null; color?: number | null };
 
 const NOMBRES_BOT = ["Bot Perico", "Bot Perica", "Bot Gallo", "Bot Ñapa"];
@@ -33,12 +40,12 @@ async function cargar(salaId: string) {
 
 function vistas(sala: Sala, E: ReturnType<typeof Z.nuevaPartida> | null) {
   return sala.asientos
-    .map((a, s) => (a && !a.bot && a.user_id ? { asiento: s, user_id: a.user_id, vista: { sala: sala.id, asientos: sala.asientos, ...(E ? Z.vista(E, s) : {}) } } : null))
+    .map((a, s) => (a && !a.bot && a.user_id ? { asiento: s, user_id: a.user_id, vista: { sala: sala.id, asientos: sala.asientos, ...(E ? motorDe(sala).vista(E, s) : {}) } } : null))
     .filter(Boolean);
 }
 
 async function guardar(sala: Sala, version: number, E: unknown, cambios: Record<string, unknown>) {
-  const pub = E ? { asientos: sala.asientos, ...Z.vista(E as never, -1) } : null;
+  const pub = E ? { asientos: sala.asientos, ...motorDe(sala).vista(E as never, -1) } : null;
   const { data, error } = await sb.rpc("zap_guardar", {
     p_sala: sala.id, p_version: version, p_estado: E,
     p_sala_cambios: { asientos: sala.asientos, publico: pub, ...cambios },
@@ -51,12 +58,13 @@ async function guardar(sala: Sala, version: number, E: unknown, cambios: Record<
 /** Juegan los bots (y quien esté marcado como bot) hasta que le toque a una persona. */
 function turnoBots(sala: Sala, E: ReturnType<typeof Z.nuevaPartida>) {
   for (let i = 0; i < 400 && E.fase !== "fin"; i++) {
-    const bots = Z.esperandoA(E).filter((s: number) => sala.asientos[s]?.bot);
+    const M = motorDe(sala);
+    const bots = M.esperandoA(E).filter((s: number) => sala.asientos[s]?.bot);
     if (!bots.length) break;
     const s = bots[0];
-    const a = Z.bot(E, s);
+    const a = M.bot(E, s);
     if (!a) break;
-    E = Z.aplicar(E, s, a);
+    E = M.aplicar(E, s, a);
   }
   return E;
 }
@@ -65,6 +73,7 @@ function resultadoFinal(sala: Sala, E: ReturnType<typeof Z.nuevaPartida>) {
   const personas = sala.asientos.map((a) => (a && !a.bot ? a.persona_id : null));
   return {
     n: E.n,
+    juego: sala.opciones.juego || "zaperoco",
     jugadores: personas.filter(Boolean),
     ganadores: personas.filter((p, s) => p && E.equipos[s] === E.ganador),
     marcador: E.marcador,
@@ -79,13 +88,16 @@ async function accion(persona: Persona, body: Record<string, unknown>) {
   const tipo = String(body.accion || "");
 
   if (tipo === "crear") {
-    const n = Number(body.n);
+    const juego: Juego = ["truco", "domino"].includes(String(body.juego)) ? body.juego as Juego : "zaperoco";
+    const n = juego === "domino" ? 4 : Number(body.n);
     if (![2, 3, 4].includes(n)) throw new Fallo("Elige 2, 3 o 4 jugadores");
+    if (juego === "truco" && n === 3) throw new Fallo("El truco clásico se juega de 2 o de 4");
+    const meta = juego === "domino" ? (Number(body.meta) === 75 ? 75 : 100) : juego === "truco" ? (Number(body.meta) === 12 ? 12 : 24) : undefined;
     const asientos: Asiento[] = Array(n).fill(null);
     asientos[0] = asientoDe(persona);
     for (let intento = 0; intento < 6; intento++) {
       const codigo = Array.from({ length: 4 }, () => LETRAS[Math.floor(Math.random() * LETRAS.length)]).join("");
-      const { data, error } = await sb.from("zap_salas").insert({ codigo, creador: persona.id, opciones: { n, rapida: !body.loco && !!body.rapida, loco: !!body.loco }, asientos }).select("*").single();
+      const { data, error } = await sb.from("zap_salas").insert({ codigo, creador: persona.id, opciones: juego === "zaperoco" ? { juego, n, rapida: !body.loco && !!body.rapida, loco: !!body.loco } : { juego, n, meta, ...(juego === "domino" ? { capicua: !!body.capicua } : {}) }, asientos }).select("*").single();
       if (error) { if (/duplicate/.test(error.message)) continue; throw new Error(error.message); }
       await sb.from("zap_estado").insert({ sala_id: data.id, estado: null, version: 0 });
       await guardar(data as Sala, 0, null, {});
@@ -185,7 +197,10 @@ async function accion(persona: Persona, body: Record<string, unknown>) {
           const min = Math.min(...E.marcador);
           napaInicial = E.marcador.map((v: number, i: number) => (v === min ? i : -1)).filter((i: number) => i >= 0);
         }
-        E = Z.nuevaPartida({ n: sala.opciones.n, rapida: !!sala.opciones.rapida, loco: !!sala.opciones.loco, napaInicial });
+        const o = sala.opciones;
+        E = o.juego === "domino" ? D.nuevaPartida({ meta: o.meta, capicua: !!o.capicua })
+          : o.juego === "truco" ? Z.nuevaPartida({ n: o.n, clasico: true, meta: o.meta, napaInicial: [] })
+          : Z.nuevaPartida({ n: o.n, rapida: !!o.rapida, loco: !!o.loco, napaInicial });
         E = turnoBots(sala, E);
         cambios.estado = "jugando";
         break;
@@ -200,7 +215,8 @@ async function accion(persona: Persona, body: Record<string, unknown>) {
         if (sala.avisada && Date.now() - Date.parse(sala.avisada) < 10 * 60 * 1000) throw new Fallo("Ya se avisó hace poco. Espera unos minutos.");
         const faltan = sala.asientos.filter((a) => !a).length;
         if (!faltan) throw new Fallo("La mesa ya está completa");
-        await sb.rpc("zap_avisar", { p_titulo: "🃏 ¿Un Zaperoco?", p_cuerpo: `${persona.nombre} abrió una mesa (código ${sala.codigo}). Falta${faltan > 1 ? "n" : ""} ${faltan}.` });
+        const NOMBRE: Record<Juego, string> = { zaperoco: "🃏 ¿Un Zaperoco?", truco: "🃏 ¿Un truco?", domino: "🁫 ¿Un dominó?" };
+        await sb.rpc("zap_avisar", { p_titulo: NOMBRE[sala.opciones.juego || "zaperoco"], p_cuerpo: `${persona.nombre} abrió una mesa (código ${sala.codigo}). Falta${faltan > 1 ? "n" : ""} ${faltan}.` });
         cambios.avisada = true;
         break;
       }
@@ -208,7 +224,7 @@ async function accion(persona: Persona, body: Record<string, unknown>) {
         if (sala.estado !== "jugando" || !E) throw new Fallo("La partida no está en juego");
         if (mio < 0) throw new Fallo("No estás sentado en esta mesa");
         const a = body.a as { t: string };
-        try { E = Z.aplicar(E, mio, a); } catch (e) { throw new Fallo((e as Error).message); }
+        try { E = motorDe(sala).aplicar(E, mio, a); } catch (e) { throw new Fallo((e as Error).message); }
         E = turnoBots(sala, E);
         break;
       }

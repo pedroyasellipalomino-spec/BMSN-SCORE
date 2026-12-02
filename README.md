@@ -42,6 +42,13 @@ Notificaciones al teléfono (Android, computadora e iPhone/iPad con BMSN instala
 - **Contraseña del grupo:** una cuenta que ya entró con el código del correo solo puede volver a entrar con código, así nadie puede suplantarla con la contraseña del grupo.
 - **Renombrar personas** actualiza sus opciones y votos en las encuestas del Jugador del mes.
 
+## 🕹️ Arcade: Zaperoco, truco venezolano y dominó
+
+La pestaña **Arcade** reúne tres juegos en línea (mesas con código, bots, práctica sin conexión y ranking por juego). Todas las partidas las arbitra la misma Edge Function `zaperoco`; las mesas guardan el juego en `opciones.juego`.
+
+- **Truco venezolano clásico** (`zaperoco/motor.js` con `clasico: true`): 1 contra 1 o 2 contra 2, vira con perico y perica, envido y flor, truco 3 · retruco 6 · vale nueve 9 · vale juego, irse al mazo. A 24 (o 12). Sin reglas de la vira, Gallo, Cacería ni Ñapa.
+- **Dominó venezolano 2 contra 2** (`zaperoco/domino.js`): doble seis, 7 fichas cada uno, sale la cochina en la primera mano y después quien ganó; dominó = puntos de la pareja rival; tranque = gana la pareja con menos puntos (empate: nadie suma). A 100 (o 75), capicúa +25 opcional.
+
 ## 🃏 Zaperoco (cartas en línea)
 
 Truco venezolano para 2, 3 o 4 (con 4, en parejas), con las reglas del grupo: la vira manda (cada número trae su regla), el Gallo y la Cacería, la Ñapa, envido y flor (se puede mentir) y gritos hasta vale partido. Sección **Cartas** del menú.

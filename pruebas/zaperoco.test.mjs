@@ -336,3 +336,36 @@ test("loco: votación picante, una sola vez y repite la ruleta", () => {
   E = juega(E, 0, { t: "seguir" });
   assert.equal(E.mano.ruleta, anterior);
 });
+
+// ---------- Truco venezolano clásico ----------
+for (const n of [2, 4]) {
+  test(`truco clásico: partidas completas (${n} jugadores)`, () => {
+    for (let semilla = 1; semilla <= 50; semilla++) {
+      let r = semilla * 3 + n;
+      const azar = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+      let E = Z.nuevaPartida({ n, semilla, clasico: true });
+      assert.equal(E.meta, 24);
+      for (let paso = 0; paso < 30000 && E.fase !== "fin"; paso++) {
+        assert.deepEqual(E.mano.reglas, [], "el clásico no usa reglas de vira");
+        assert.equal(E.mano.caceria, null);
+        assert.ok(!E.mano.napa.some(Boolean), "el clásico no tiene ñapa");
+        const q = Z.esperandoA(E);
+        if (!q.length) { E = juega(E, 0, { t: "seguir" }); continue; }
+        const s = q[Math.floor(azar() * q.length)];
+        const A = Z.accionesPosibles(E, s);
+        const a = A.some((x) => x.t === "mazo") && azar() < 0.03 ? { t: "mazo" } : Z.bot(E, s, azar);
+        E = juega(E, s, a);
+      }
+      assert.equal(E.fase, "fin");
+    }
+  });
+}
+
+test("truco clásico: irse al mazo da la mano a los rivales", () => {
+  let E = Z.nuevaPartida({ n: 2, semilla: 4, clasico: true });
+  const s = E.mano.turno;
+  E = juega(E, s, { t: "mazo" });
+  assert.equal(E.fase, "finMano");
+  assert.equal(E.marcador[1 - s], 1);
+  assert.throws(() => Z.nuevaPartida({ n: 3, clasico: true }));
+});
