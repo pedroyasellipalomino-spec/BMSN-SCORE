@@ -1,7 +1,7 @@
 -- BMSN — la final del Jugador del mes ya no se abre sola a los 2 días.
 -- Solo se puede crear cuando ha votado MÁS DEL 50% del grupo en los nominados.
 -- Al llegar a ese punto se avisa al admin, que decide cuándo abrir la final.
--- Ejecutar después de 15_convocatorias.sql. Se puede ejecutar varias veces.
+-- Ejecutar después de 16_zaperoco.sql. Se puede ejecutar varias veces.
 
 alter table public.encuestas add column if not exists aviso_mitad timestamptz;
 
