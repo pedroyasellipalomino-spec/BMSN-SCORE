@@ -98,6 +98,7 @@
     const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
     const q = async (p) => { const { data, error } = await p; if (error) throw error; return data; };
     return {
+      sb, // lo usa el juego de cartas (cartas.js)
       async cargar() {
         let migracion = true, fotos = true;
         let conDesde = true, conTema = false;
@@ -465,7 +466,7 @@
 
   // ---------- Vistas ----------
   const vistaActual = () => {
-    const v = (location.hash.slice(1).match(/^(inicio|planes|encuestas|gente|admin)$/) || ["inicio"])[0];
+    const v = (location.hash.slice(1).match(/^(inicio|planes|encuestas|gente|admin|cartas)(?=\/|$)/) || ["inicio"])[0];
     return v === "admin" && !S.admin ? "inicio" : v;
   };
 
@@ -481,7 +482,15 @@
     const mig = !S.migracion && S.admin ? bannerError("Falta activar los perfiles: ejecuta <b>supabase/02_perfiles.sql</b> en Supabase.") : "";
     const sinPerfil = S.user && S.migracion && !S.yo && S.cargado ? `<div class="banner"><span>Tu correo aún no está unido a tu perfil.</span><button class="btn chico" data-a="quien-soy">¿Quién eres?</button></div>` : "";
     const inst = v === "inicio" ? bannerInstalar() || bannerAvisos() : "";
+    if (v !== "cartas") window.Cartas?.desmontar();
     const off = S.sinConexion ? `<div class="banner"><span>📡 Sin conexión: mostrando lo guardado el ${fechaCorta(new Date(S.sinConexion).toLocaleDateString("en-CA", { timeZone: TZ }))}. Se actualizará al volver la señal.</span></div>` : "";
+    if (v === "cartas") {
+      // 🃏 Zaperoco vive en cartas.js (módulo aparte); aquí solo se le da su sitio
+      $("#vista").innerHTML = off + demo + err + `<div id="cartas-raiz"><div class="cargando">Cargando…</div></div>`;
+      window.Cartas?.montar($("#cartas-raiz"));
+      document.body.classList.toggle("es-admin", S.admin);
+      return;
+    }
     $("#vista").innerHTML = off + demo + mig + err + sinPerfil + inst + { inicio: vInicio, planes: vPlanes, encuestas: vEncuestas, gente: vGente, admin: vAdmin }[v]();
     document.body.classList.toggle("es-admin", S.admin);
     const nPend = S.admin ? (S.solicitudes || []).filter((x) => x.estado === "pendiente").length : 0;
@@ -557,7 +566,9 @@
     const tarjetaW = nW >= 5 ? `<button class="wrapped-tarjeta" data-a="wrapped" data-v="${anioW}"><span class="wt-ic">🎁</span><span><span class="eyebrow">${dispW?.publico ? "Ya disponible" : "Vista previa · solo admin · sale el 29 dic"}</span><b>BMSN Wrapped ${anioW}</b><span class="sub">Tu año en planes, en 1 minuto</span></span><span class="wt-flecha">→</span></button>` : "";
     const pv = planPorValorar();
     const tarjetaV = pv ? `<button class="wrapped-tarjeta val-aviso" data-a="ver-plan" data-id="${pv.id}"><span class="wt-ic">⭐</span><span><span class="eyebrow">Pendiente de valorar · ${diaSemana(pv.fecha)} ${fechaCorta(pv.fecha)}</span><b>${esc(pv.titulo)}</b><span class="sub">¿Qué tal estuvo? Ponle estrellas</span></span><span class="wt-flecha">→</span></button>` : "";
-    return tarjetaVivo() + cartel + tarjetaW + tarjetaV + `<div class="inicio-grid"><div class="col-a">
+    window.Cartas?.precargar();
+    const tarjetaZ = window.Cartas ? window.Cartas.tarjetaInicio() : "";
+    return tarjetaVivo() + cartel + tarjetaW + tarjetaV + tarjetaZ + `<div class="inicio-grid"><div class="col-a">
       ${selectorPeriodo()}
       <div class="hero">
         <div><div class="display">${planes.length}</div><div class="sub">plan${planes.length === 1 ? "" : "es"} ${etiqueta}</div></div>
@@ -2344,6 +2355,7 @@
     if (ev.metaKey || ev.ctrlKey || ev.altKey || hoja.open || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
     const k = ev.key.toLowerCase();
     if (k === "n") { ev.preventDefault(); acciones["nuevo-plan"](); }
+    if (document.body.classList.contains("en-mesa")) return;
     const rutas = { 1: "inicio", 2: "planes", 3: "encuestas", 4: "gente", 5: "admin" };
     if (rutas[k]) location.hash = "#" + rutas[k];
   });
@@ -2356,6 +2368,13 @@
     if (S.cargado && vivoActivo() && document.visibilityState === "visible" && !hoja.open && !wrapped && vistaActual() === "inicio" && !document.activeElement?.closest("form")) cargar();
   }, 45000);
   window.addEventListener("hashchange", () => { if (location.hash === "#wrapped") { if (S.cargado) abrirWrapped(); return; } render(); window.scrollTo(0, 0); });
+
+  // Lo que necesita el juego de cartas (cartas.js) de la app
+  window.BMSN = {
+    get S() { return S; }, get sb() { return api?.sb; }, DEMO,
+    toast, esc, avatar, abrirHoja, cerrarHoja, cabHoja, msgError,
+    rerender: () => { if (S.cargado && ["cartas", "inicio"].includes(vistaActual())) render(); },
+  };
 
   // ---------- Arranque ----------
   if (!api) return render();
