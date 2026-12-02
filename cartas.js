@@ -1,9 +1,9 @@
 /* BMSN — 🃏 Zaperoco: lobby de mesas, mesa en tiempo real y práctica contra bots.
    Las reglas viven en zaperoco/motor.js. En línea, el servidor (función `zaperoco`) es el árbitro:
    aquí solo se pinta lo que cada uno puede ver y se envían las jugadas. */
-import * as Z from "./zaperoco/motor.js?v=37";
-import { caraSVG, dorsoSVG } from "./zaperoco/naipes.js?v=37";
-import * as D from "./zaperoco/domino.js?v=37";
+import * as Z from "./zaperoco/motor.js?v=39";
+import { caraSVG, dorsoSVG } from "./zaperoco/naipes.js?v=39";
+import * as D from "./zaperoco/domino.js?v=39";
 
 // ---------- Arcade: los juegos ----------
 const JUEGOS = {

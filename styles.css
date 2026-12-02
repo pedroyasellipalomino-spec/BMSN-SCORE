@@ -1018,3 +1018,23 @@ body.con-wrapped { overflow: hidden; }
 .conv-seg { display: flex; width: 100%; margin-top: 16px; }
 .conv-seg button { flex: 1; padding: 11px 6px; letter-spacing: .02em; }
 :root[data-tema="dia"] .vivo-empezar.conv-btn b, :root[data-tema="dia"] .vivo.conv .vivo-cab .eyebrow { color: var(--accent); }
+
+/* ---------- Participación en los nominados ---------- */
+.part { margin: 0 0 14px; padding: 12px 14px; border-radius: var(--r); border: 1px solid var(--borde); background: rgb(var(--neon-rgb) / .04); }
+.part.ok { border-color: rgb(var(--neon-rgb) / .5); background: rgb(var(--neon-rgb) / .1); }
+.part-cab { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.part-barra { position: relative; height: 10px; border-radius: 999px; background: var(--soft); }
+.part-barra i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--neon); box-shadow: 0 0 12px rgb(var(--neon-rgb) / .5); transition: width .4s; }
+.part-meta { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 2px; opacity: .7; }
+.part-txt { margin: 8px 0 0; font-size: 13px; color: var(--ink-2); }
+.final-lista .btn { flex: none; }
+
+/* ---------- Votos para el admin / sin autovoto ---------- */
+.opc.yo-mismo { opacity: .45; cursor: not-allowed; }
+.opc-quienes { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 500; color: var(--accent); text-transform: none; letter-spacing: 0; }
+.votos-admin { margin-top: 12px; font-size: 13px; }
+.votos-admin summary { cursor: pointer; color: var(--ink-2); font-weight: 600; padding: 6px 0; }
+.votos-admin summary .sub { font-weight: 400; }
+.votos-admin .lista { margin-top: 8px; }
+.votos-admin .det { white-space: normal; }
+.votos-hora { flex: none; font-size: 12px; text-align: right; }

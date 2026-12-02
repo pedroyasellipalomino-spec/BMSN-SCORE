@@ -1,9 +1,9 @@
 /* BMSN — service worker: abre la app al instante y sin señal muestra lo último guardado.
    Nunca guarda nada de Supabase (datos y sesión siempre van directo a la red). */
-const VERSION = "bmsn-v37";
+const VERSION = "bmsn-v39";
 const BASE = [
-  "./", "./index.html", "./app.js?v=37", "./styles.css?v=37", "./config.js?v=37", "./manifest.webmanifest",
-  "./cartas.js?v=37", "./cartas.css?v=37", "./zaperoco/motor.js?v=37", "./zaperoco/naipes.js?v=37", "./zaperoco/domino.js?v=37",
+  "./", "./index.html", "./app.js?v=39", "./styles.css?v=39", "./config.js?v=39", "./manifest.webmanifest",
+  "./cartas.js?v=39", "./cartas.css?v=39", "./zaperoco/motor.js?v=39", "./zaperoco/naipes.js?v=39", "./zaperoco/domino.js?v=39",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png", "./icons/favicon-64.png", "./icons/logo.png",
 ];
 
