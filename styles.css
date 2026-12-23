@@ -1056,3 +1056,4 @@ body.con-wrapped { overflow: hidden; }
 .ca-celda span { margin-top: 6px; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 .ca-sub { margin: 8px auto 0; max-width: 34ch; font-size: 13.5px; color: var(--ink-2); }
 :root[data-tema="dia"] .ca-cab .eyebrow { color: var(--accent); }
+.ca-ya { font-family: var(--serif); font-size: clamp(40px, 12vw, 96px); line-height: .95; text-transform: uppercase; margin: 14px 0 4px; color: var(--ink); text-shadow: 0 0 28px rgb(var(--neon-rgb) / .5); }
