@@ -492,6 +492,7 @@
       document.body.classList.toggle("es-admin", S.admin);
       return;
     }
+    queueMicrotask(tickCuenta);
     $("#vista").innerHTML = off + demo + mig + err + sinPerfil + inst + { inicio: vInicio, planes: vPlanes, encuestas: vEncuestas, gente: vGente, admin: vAdmin }[v]();
     document.body.classList.toggle("es-admin", S.admin);
     const nPend = S.admin ? (S.solicitudes || []).filter((x) => x.estado === "pendiente").length : 0;
@@ -564,12 +565,12 @@
     const dispW = wrappedDisponible();
     const anioW = dispW?.anio;
     const nW = dispW ? S.planes.filter((x) => x.fecha.startsWith(anioW)).length : 0;
-    const tarjetaW = nW >= 5 ? `<button class="wrapped-tarjeta" data-a="wrapped" data-v="${anioW}"><span class="wt-ic">🎁</span><span><span class="eyebrow">${dispW?.publico ? "Ya disponible" : "Vista previa · solo admin · sale el 29 dic"}</span><b>BMSN Wrapped ${anioW}</b><span class="sub">Tu año en planes, en 1 minuto</span></span><span class="wt-flecha">→</span></button>` : "";
+    const tarjetaW = nW >= 5 ? `<button class="wrapped-tarjeta" data-a="wrapped" data-v="${anioW}"><span class="wt-ic">🎁</span><span><span class="eyebrow">${dispW?.publico ? "Ya disponible" : "Vista previa · solo admin · sale el 29 dic, 7 PM"}</span><b>BMSN Wrapped ${anioW}</b><span class="sub">Tu año en planes, en 1 minuto</span></span><span class="wt-flecha">→</span></button>` : "";
     const pv = planPorValorar();
     const tarjetaV = pv ? `<button class="wrapped-tarjeta val-aviso" data-a="ver-plan" data-id="${pv.id}"><span class="wt-ic">⭐</span><span><span class="eyebrow">Pendiente de valorar · ${diaSemana(pv.fecha)} ${fechaCorta(pv.fecha)}</span><b>${esc(pv.titulo)}</b><span class="sub">¿Qué tal estuvo? Ponle estrellas</span></span><span class="wt-flecha">→</span></button>` : "";
     window.Cartas?.precargar();
     const tarjetaZ = window.Cartas ? window.Cartas.tarjetaInicio() : "";
-    return tarjetaVivo() + cartel + tarjetaW + tarjetaV + tarjetaZ + `<div class="inicio-grid"><div class="col-a">
+    return cuentaAtras() + tarjetaVivo() + cartel + tarjetaW + tarjetaV + tarjetaZ + `<div class="inicio-grid"><div class="col-a">
       ${selectorPeriodo()}
       <div class="hero">
         <div><div class="display">${planes.length}</div><div class="sub">plan${planes.length === 1 ? "" : "es"} ${etiqueta}</div></div>
@@ -1182,18 +1183,40 @@
   }
 
   // ¿Qué Wrapped hay disponible hoy? { anio, publico } o null. El admin puede verlo antes como vista previa.
+  const salidaWrapped = (anio) => Date.parse(`${anio}-12-29T19:00:00-05:00`);
   function wrappedDisponible() {
     const h = hoy(), anio = h.slice(0, 4), md = h.slice(5);
-    if (md >= "12-29") return { anio, publico: true };
+    if (Date.now() >= salidaWrapped(anio)) return { anio, publico: true };
     if (md <= "01-31") return { anio: String(+anio - 1), publico: true };
     if (S.admin) return { anio, publico: false };
     return null;
   }
 
+  // ---------- Cuenta atrás en grande (hasta el 29 dic, 7 PM) ----------
+  function cuentaAtras() {
+    const anio = hoy().slice(0, 4), meta = salidaWrapped(anio), falta = meta - Date.now();
+    if (falta <= 0 || falta > 40 * 864e5) return "";
+    const celda = (k, l) => `<div class="ca-celda"><b data-ca="${k}">00</b><span>${l}</span></div>`;
+    return `<section class="cuenta-atras" data-meta="${meta}" aria-label="Cuenta atrás">
+      <div class="ca-cab"><span class="eyebrow">🎁 BMSN Wrapped ${anio}</span><span class="ca-fecha">29 dic · 7:00 PM</span></div>
+      <div class="ca-reloj" role="timer" aria-live="off">${celda("d", "días")}<i>:</i>${celda("h", "horas")}<i>:</i>${celda("m", "min")}<i>:</i>${celda("s", "seg")}</div>
+      <p class="ca-sub">Tu año en planes, quién fue más, quién puso más casa… Todo se revela ese día.</p>
+    </section>`;
+  }
+  function tickCuenta() {
+    const el = document.querySelector(".cuenta-atras");
+    if (!el) return;
+    const falta = Math.max(0, +el.dataset.meta - Date.now());
+    if (!falta) { render(); return; }
+    const t = Math.floor(falta / 1000), v = { d: Math.floor(t / 86400), h: Math.floor(t / 3600) % 24, m: Math.floor(t / 60) % 60, s: t % 60 };
+    for (const k in v) { const b = el.querySelector(`[data-ca="${k}"]`); const txt = String(v[k]).padStart(2, "0"); if (b && b.textContent !== txt) b.textContent = txt; }
+  }
+  setInterval(tickCuenta, 1000);
+
   let wrapped = null;
   function abrirWrapped(anio) {
     const disp = wrappedDisponible();
-    if (!disp) return toast("El BMSN Wrapped sale el 29 de diciembre 🎁");
+    if (!disp) return toast("El BMSN Wrapped sale el 29 de diciembre a las 7 PM 🎁");
     anio = anio || disp.anio;
     const d = datosWrapped(anio);
     if (!d.planes.length) return toast(`No hay planes en ${anio}`, true);
@@ -1751,7 +1774,7 @@
       </div>
       ${propio && S.admin ? `<button class="btn sec full" style="margin-top:10px" data-a="ir-admin">⚙ Panel de admin</button>` : ""}
       ${propio && botonAvisos() ? `<div style="margin-top:10px">${botonAvisos()}</div>` : ""}
-      ${propio && wrappedDisponible() ? `<button class="btn linea full" style="margin-top:10px" data-a="wrapped">🎁 ${wrappedDisponible().publico ? "Ver mi BMSN Wrapped" : "Vista previa del Wrapped (sale el 29 dic)"}</button>` : ""}
+      ${propio && wrappedDisponible() ? `<button class="btn linea full" style="margin-top:10px" data-a="wrapped">🎁 ${wrappedDisponible().publico ? "Ver mi BMSN Wrapped" : "Vista previa del Wrapped (sale el 29 dic, 7 PM)"}</button>` : ""}
       ${propio ? `<button class="btn linea full" style="margin-top:10px" data-a="temas">🎨 Cambiar tema</button>` : ""}
       ${propio && puedeInstalar() ? `<button class="btn linea full" style="margin-top:10px" data-a="instalar">📲 Instalar BMSN como app</button>` : ""}
       ${S.admin && !propio ? `<div class="acciones-pie" style="margin-top:10px">

@@ -1038,3 +1038,21 @@ body.con-wrapped { overflow: hidden; }
 .votos-admin .lista { margin-top: 8px; }
 .votos-admin .det { white-space: normal; }
 .votos-hora { flex: none; font-size: 12px; text-align: right; }
+
+/* ---------- Cuenta atrás (29 dic, 7 PM) ---------- */
+.cuenta-atras {
+  position: relative; overflow: hidden; margin-bottom: 18px; padding: 22px 18px 18px; border-radius: 26px; text-align: center;
+  border: 1px solid rgb(var(--neon-rgb) / .55);
+  background: radial-gradient(120% 100% at 50% 0%, rgb(var(--neon-rgb) / .22), transparent 65%), linear-gradient(160deg, rgb(var(--accent-rgb) / .16), transparent 60%), var(--surface);
+  box-shadow: 0 24px 60px -28px rgb(var(--neon-rgb) / .7);
+}
+.ca-cab { display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ca-cab .eyebrow { color: var(--neon); }
+.ca-fecha { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); padding: 3px 10px; border-radius: 999px; background: rgb(var(--neon-rgb) / .1); }
+.ca-reloj { display: flex; justify-content: center; align-items: flex-start; gap: clamp(2px, 1.5vw, 12px); margin: 14px 0 6px; }
+.ca-reloj > i { font-family: var(--serif); font-style: normal; font-size: clamp(40px, 13vw, 110px); line-height: 1; color: rgb(var(--neon-rgb) / .5); }
+.ca-celda { display: grid; justify-items: center; min-width: 0; }
+.ca-celda b { font-family: var(--serif); font-weight: 400; font-size: clamp(52px, 17vw, 140px); line-height: .9; color: var(--ink); font-variant-numeric: tabular-nums; text-shadow: 0 0 28px rgb(var(--neon-rgb) / .45); }
+.ca-celda span { margin-top: 6px; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.ca-sub { margin: 8px auto 0; max-width: 34ch; font-size: 13.5px; color: var(--ink-2); }
+:root[data-tema="dia"] .ca-cab .eyebrow { color: var(--accent); }
